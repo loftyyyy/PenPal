@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   ChevronUp,
   ClipboardCheck,
   FileText,
   LayoutDashboard,
   LogOut,
+  Radar,
+  ScrollText,
   Settings,
   ShieldAlert,
+  Sparkles,
   User,
   Users as UsersIcon,
   X,
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { useAssessments } from '../../context/AssessmentContext'
 
 // ─── constants ────────────────────────────────────────────────────────────────
 const SIDEBAR_WIDTH = '220px'
@@ -21,7 +25,10 @@ const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/assessments', label: 'Assessments', icon: ClipboardCheck },
   { to: '/findings', label: 'Findings', icon: ShieldAlert },
+  { to: '/recon', label: 'Recon', icon: Radar },
+  { to: '/ai', label: 'AI & summary', icon: Sparkles },
   { to: '/reports', label: 'Reports', icon: FileText },
+  { to: '/audit', label: 'Audit', icon: ScrollText },
   { to: '/users', label: 'User management', icon: UsersIcon, adminOnly: true },
 ]
 
@@ -319,8 +326,16 @@ const initialsStyle = {
 // ─── sidebar ──────────────────────────────────────────────────────────────────
 export default function Sidebar({ mobileOpen, onCloseMobile }) {
   const { user, isAdmin, logout } = useAuth()
+  const { assessments, assessmentId, selectAssessment, loading } = useAssessments()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const items = NAV.filter((n) => !n.adminOnly || isAdmin)
+
+  const handleAssessmentChange = (event) => {
+    const next = Number(event.target.value)
+    selectAssessment(next)
+    if (pathname.startsWith('/assessments/')) navigate(`/assessments/${next}`)
+  }
 
   const handleSignOut = () => {
     logout()
@@ -362,6 +377,40 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
       </div>
 
       {/* ── navigation ── */}
+      <div style={{ padding: '10px 10px 0', flexShrink: 0 }}>
+        <label
+          htmlFor={`assessment-switcher-${isMobile ? 'mobile' : 'desktop'}`}
+          style={{
+            display: 'block',
+            marginBottom: '4px',
+            fontSize: 'var(--text-caption)',
+            color: 'var(--color-text-muted)',
+            textTransform: 'uppercase',
+            letterSpacing: '0.05em',
+          }}
+        >
+          Active assessment
+        </label>
+        <select
+          id={`assessment-switcher-${isMobile ? 'mobile' : 'desktop'}`}
+          value={assessmentId ?? ''}
+          onChange={handleAssessmentChange}
+          disabled={loading || assessments.length === 0}
+          style={{ width: '100%' }}
+          aria-label="Active assessment"
+        >
+          {assessments.length === 0 ? (
+            <option value="">{loading ? 'Loading…' : 'No assessments'}</option>
+          ) : (
+            assessments.map((assessment) => (
+              <option key={assessment.id} value={assessment.id}>
+                {assessment.name}
+              </option>
+            ))
+          )}
+        </select>
+      </div>
+
       <nav style={{ flex: 1, padding: '8px 0', overflowY: 'auto' }} aria-label="Main">
         <div style={{ margin: '0 10px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
           {items.map((item) => (

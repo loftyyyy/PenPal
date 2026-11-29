@@ -11,6 +11,9 @@ import FindingDetail from './pages/FindingDetail'
 import ManualFinding from './pages/ManualFinding'
 import Reports from './pages/Reports'
 import Users from './pages/Users'
+import Recon from './pages/Recon'
+import Audit from './pages/Audit'
+import AiSummary from './pages/AiSummary'
 
 export default function App() {
   return (
@@ -27,6 +30,10 @@ export default function App() {
           <Route path="findings" element={<Findings />} />
           <Route path="findings/new" element={<ManualFinding />} />
           <Route path="findings/:id" element={<FindingDetail />} />
+
+          <Route path="recon" element={<Recon />} />
+          <Route path="ai" element={<AiSummary />} />
+          <Route path="audit" element={<Audit />} />
 
           <Route path="reports" element={<Reports />} />
 
