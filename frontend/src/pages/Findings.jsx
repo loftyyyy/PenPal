@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus, Search, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
-import api from '../services/api'
 import Spinner from '../components/common/Spinner'
 import { getErrorMessage } from '../utils/errors'
+import { effectiveSeverity, labelize } from '../utils/findings'
+import { useAssessments } from '../context/AssessmentContext'
+import { penpalApi } from '../services/penpalApi'
 
 const STATUS_LABEL = {
   confirmed: 'Confirmed',
@@ -13,6 +15,10 @@ const STATUS_LABEL = {
 }
 
 const PAGE_SIZE = 15
+
+function fmtDate(value) {
+  return value ? new Date(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—'
+}
 
 function FilterPill({ label, options, value, onChange }) {
   return (
@@ -49,6 +55,7 @@ function FilterPill({ label, options, value, onChange }) {
 
 export default function Findings() {
   const navigate = useNavigate()
+  const { assessmentId, selectedAssessment, loading: assessmentsLoading } = useAssessments()
   const [items, setItems] = useState([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -61,28 +68,58 @@ export default function Findings() {
   const [source, setSource] = useState('')
 
   const load = () => {
+    if (!assessmentId) {
+      setItems([])
+      setTotal(0)
+      setLoading(false)
+      return
+    }
     setLoading(true)
-    const params = new URLSearchParams({ page, page_size: PAGE_SIZE })
-    if (search) params.set('search', search)
-    if (severity) params.set('severity', severity)
-    if (status) params.set('status', status)
-    if (category) params.set('category', category)
-    if (source) params.set('source', source)
-    api.get(`/findings/?${params}`)
-      .then((r) => { setItems(r.data?.items ?? r.data ?? []); setTotal(r.data?.total ?? r.data?.length ?? 0) })
+    setError('')
+    const params = { page, page_size: PAGE_SIZE, sort: 'last_seen_at', order: 'desc' }
+    if (search) params.q = search
+    if (severity) params.severity = severity
+    if (status) params.status = status
+    if (category) params.category = category
+    if (source) params.source = source
+    penpalApi.findings(assessmentId, params)
+      .then((r) => {
+        setItems(r.data?.items ?? [])
+        setTotal(r.data?.total ?? 0)
+      })
       .catch((e) => setError(getErrorMessage(e)))
       .finally(() => setLoading(false))
   }
 
-  useEffect(() => { load() }, [page, severity, status, category, source]) // eslint-disable-line
-  useEffect(() => { const t = setTimeout(load, 300); return () => clearTimeout(t) }, [search]) // eslint-disable-line
+  useEffect(() => {
+    setPage(1)
+  }, [assessmentId])
+
+  useEffect(() => { load() }, [assessmentId, page, severity, status, category, source]) // eslint-disable-line
+  useEffect(() => {
+    const t = setTimeout(load, 300)
+    return () => clearTimeout(t)
+  }, [search, assessmentId]) // eslint-disable-line
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+
+  if (assessmentsLoading) return <Spinner className="mt-16" />
+  if (!assessmentId) {
+    return (
+      <div className="ui-page ui-panel text-center text-text-secondary">
+        <p>No assessment selected.</p>
+        <Link to="/assessments" className="ui-button mt-3" data-variant="primary">Choose an assessment</Link>
+      </div>
+    )
+  }
 
   return (
     <div className="ui-page space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1>Findings</h1>
+        <div>
+          <h1>Findings</h1>
+          <p className="ui-caption mt-0.5">{selectedAssessment?.name}</p>
+        </div>
         <Link to="/findings/new" className="ui-button" data-variant="primary">
           <Plus className="h-3 w-3" /> Manual finding
         </Link>
@@ -105,9 +142,25 @@ export default function Findings() {
         <FilterPill label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1) }}
           options={[{ value: 'pending', label: 'Pending' }, { value: 'confirmed', label: 'Confirmed' }, { value: 'false_positive', label: 'False positive' }, { value: 'needs_retest', label: 'Needs retest' }]} />
         <FilterPill label="Category" value={category} onChange={(v) => { setCategory(v); setPage(1) }}
-          options={[{ value: 'access_control', label: 'Access control' }, { value: 'configuration', label: 'Configuration' }, { value: 'session', label: 'Session' }, { value: 'injection', label: 'Injection' }, { value: 'other', label: 'Other' }]} />
+          options={[
+            { value: 'injection', label: 'Injection' },
+            { value: 'authentication', label: 'Authentication' },
+            { value: 'session_management', label: 'Session management' },
+            { value: 'security_configuration', label: 'Security configuration' },
+            { value: 'information_disclosure', label: 'Information disclosure' },
+            { value: 'access_control', label: 'Access control' },
+            { value: 'exposed_files', label: 'Exposed files' },
+            { value: 'business_logic', label: 'Business logic' },
+            { value: 'uncategorized', label: 'Uncategorized' },
+          ]} />
         <FilterPill label="Source" value={source} onChange={(v) => { setSource(v); setPage(1) }}
-          options={[{ value: 'Manual', label: 'Manual' }, { value: 'ZAP', label: 'ZAP' }, { value: 'Nmap', label: 'Nmap' }]} />
+          options={[
+            { value: 'manual', label: 'Manual' },
+            { value: 'zap', label: 'ZAP' },
+            { value: 'nmap', label: 'Nmap' },
+            { value: 'whatweb', label: 'WhatWeb' },
+            { value: 'http_checks', label: 'HTTP checks' },
+          ]} />
       </div>
 
       {loading ? <Spinner className="mt-12" /> : error ? (
@@ -127,7 +180,9 @@ export default function Findings() {
                 {items.length === 0 ? (
                   <tr><td colSpan={6} className="text-center text-text-muted">No findings found.</td></tr>
                 ) : (
-                  items.map((f) => (
+                  items.map((f) => {
+                    const severityValue = effectiveSeverity(f)
+                    return (
                     <tr
                       key={f.id}
                       className="cursor-pointer transition-colors"
@@ -135,23 +190,24 @@ export default function Findings() {
                     >
                       <td className="px-4 py-2.5 font-semibold text-text-primary">{f.title}</td>
                       <td className="px-4 py-2.5">
-                        <span className={`ui-badge ui-badge--severity ui-badge--${f.severity}`}>
-                          {f.severity}
+                        <span className={`ui-badge ui-badge--severity ui-badge--${severityValue}`}>
+                          {labelize(severityValue || 'unknown')}
                         </span>
                       </td>
-                      <td className="capitalize text-text-secondary">{f.category?.replace(/_/g, ' ')}</td>
-                      <td className="text-text-secondary">{f.source}</td>
+                      <td className="capitalize text-text-secondary">{labelize(f.category)}</td>
+                      <td className="capitalize text-text-secondary">{labelize(f.source)}</td>
                       <td className="px-4 py-2.5">
-                        <span className={`ui-badge ${f.status === 'confirmed' ? 'ui-badge--success' : f.status === 'needs_retest' ? 'ui-badge--warning' : f.status === 'pending' ? 'ui-badge--info' : 'ui-badge--neutral'}`}>
-                          {STATUS_LABEL[f.status] ?? f.status}
+                        <span className={`ui-badge ${f.verification_status === 'confirmed' ? 'ui-badge--success' : f.verification_status === 'needs_retest' ? 'ui-badge--warning' : f.verification_status === 'pending' ? 'ui-badge--info' : 'ui-badge--neutral'}`}>
+                          {STATUS_LABEL[f.verification_status] ?? f.verification_status}
                         </span>
-                        {f.ai_suggested && f.status === 'pending' && <span className="ml-1 text-text-muted">· +AI</span>}
+                        {f.ai_suggested_severity && f.verification_status === 'pending' && <span className="ml-1 text-text-muted">+AI</span>}
                       </td>
                       <td className="text-text-muted">
-                        {f.last_seen ? new Date(f.last_seen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—'}
+                        {fmtDate(f.last_seen_at)}
                       </td>
                     </tr>
-                  ))
+                    )
+                  })
                 )}
               </tbody>
             </table>
