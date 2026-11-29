@@ -393,6 +393,7 @@ export default function Sidebar({ mobileOpen, onCloseMobile }) {
         </label>
         <select
           id={`assessment-switcher-${isMobile ? 'mobile' : 'desktop'}`}
+          className="assessment-switcher"
           value={assessmentId ?? ''}
           onChange={handleAssessmentChange}
           disabled={loading || assessments.length === 0}
