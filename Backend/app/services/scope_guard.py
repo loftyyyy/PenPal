@@ -430,10 +430,20 @@ class ScopeGuard:
     async def _resolve(self, target: NormalizedTarget) -> list[str]:
         if target.is_ip and target.ip is not None:
             return [str(target.ip)]
-        try:
-            raw_addresses = await self.resolver(target.host)
-        except (OSError, ValueError) as exc:
-            raise TargetError(f"DNS resolution failed for {target.host}") from exc
+        last_error: OSError | ValueError | None = None
+        raw_addresses: Sequence[str] = []
+        for attempt in range(2):
+            try:
+                raw_addresses = await self.resolver(target.host)
+                break
+            except (OSError, ValueError) as exc:
+                last_error = exc
+                if attempt == 0:
+                    await asyncio.sleep(0.2)
+        else:
+            raise TargetError(
+                f"DNS resolution failed for {target.host}"
+            ) from last_error
         addresses: list[str] = []
         seen: set[str] = set()
         for raw in raw_addresses:

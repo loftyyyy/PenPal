@@ -345,6 +345,27 @@ async def test_invalid_port_rejected() -> None:
     assert "between 1 and 65535" in " ".join(decision.reasons)
 
 
+async def test_dns_transient_failure_is_retried() -> None:
+    calls = 0
+
+    async def resolver(_host: str) -> Sequence[str]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError("temporary resolver failure")
+        return ["127.0.0.1"]
+
+    guard = ScopeGuard(make_settings(), resolver)
+    decision = await guard.check(
+        assessment(),
+        [rule(ScopeKind.HOST, "lsrs.test")],
+        "http://lsrs.test/",
+        ScanTool.ZAP,
+    )
+    assert decision.allowed
+    assert calls == 2
+
+
 async def test_dns_re_resolved_each_check() -> None:
     resolver = FakeResolver({"lsrs.test": ["127.0.0.1"]})
     guard = ScopeGuard(make_settings(), resolver)

@@ -99,6 +99,7 @@ class Settings(BaseSettings):
     scan_timeout_http_checks_session_seconds: int = 300
     scan_timeout_http_checks_access_control_seconds: int = 300
     scan_timeout_http_checks_auth_limited_seconds: int = 300
+    http_check_timeout_seconds: int = 30
 
     ai_provider: str = "mock"
     ai_base_url: str = ""

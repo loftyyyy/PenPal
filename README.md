@@ -222,6 +222,7 @@ Copy `.env.example` to `.env`. The important variables:
 | `ALLOWED_PUBLIC_TARGETS` | Exact comma-separated public hosts/IPs; empty means none. For the deployed LSRS: `lsrsv2.ethiodeploy.app`. |
 | `NMAP_MAX_CONCURRENCY` | Parallel Nmap jobs. |
 | `SCAN_TIMEOUT_*_SECONDS` | Per-tool/profile hard timeouts. |
+| `HTTP_CHECK_TIMEOUT_SECONDS` | Per-request timeout for HTTP checks; default 30. |
 | `AI_PROVIDER` | `mock` or `openai_compat`. |
 | `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | OpenAI-compatible provider settings. |
 | `AI_MAX_RPM`, `AI_MAX_CONCURRENCY` | Provider rate limits. |
