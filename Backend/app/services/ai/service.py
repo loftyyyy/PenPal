@@ -219,6 +219,53 @@ class AIAnalysisService:
             analyses.append(analysis)
         return analyses
 
+    async def analyze_finding_group(
+        self,
+        db: AsyncSession,
+        findings: list[Finding],
+        *,
+        user_id: int | None = None,
+        functions: tuple[AIFunction, ...] = (
+            AIFunction.INTERPRET,
+            AIFunction.REMEDIATE,
+        ),
+        force: bool = False,
+    ) -> list[AIAnalysis]:
+        """Analyze one alert group with one provider call per function.
+
+        The prompt describes the shared alert and a bounded sample of affected
+        paths. The resulting analysis is copied to every finding in the group so
+        the existing per-finding API and UI contract stays intact.
+        """
+        if not findings:
+            return []
+        representative = findings[0]
+        analyses: list[AIAnalysis] = []
+        for function in functions:
+            prompt = await self._build_prompt(
+                db, representative, function, group_findings=findings
+            )
+            analysis = await self._execute_prompt(
+                db,
+                prompt,
+                function=function,
+                finding=representative,
+                assessment_id=representative.assessment_id,
+                user_id=user_id,
+                force=force,
+            )
+            analyses.append(analysis)
+            for finding in findings[1:]:
+                copy = self._copy_analysis(analysis, finding)
+                db.add(copy)
+                await db.flush()
+                if function is AIFunction.INTERPRET and copy.output is not None:
+                    await self._apply_interpretation(finding, function, copy.output)
+                await self._audit(
+                    db, finding.assessment_id, finding, copy, user_id
+                )
+        return analyses
+
     async def _run_function(
         self,
         db: AsyncSession,
@@ -404,6 +451,27 @@ class AIAnalysisService:
                     )
         raise ProviderError("AI request failed")  # pragma: no cover - loop exits
 
+    @staticmethod
+    def _copy_analysis(analysis: AIAnalysis, finding: Finding) -> AIAnalysis:
+        return AIAnalysis(
+            finding_id=finding.id,
+            assessment_id=analysis.assessment_id,
+            function=analysis.function,
+            provider=analysis.provider,
+            model=analysis.model,
+            prompt_version=analysis.prompt_version,
+            input_hash=analysis.input_hash,
+            sanitized_input=analysis.sanitized_input,
+            output=analysis.output,
+            status=analysis.status,
+            error=analysis.error,
+            latency_ms=0,
+            prompt_tokens=0,
+            completion_tokens=0,
+            redaction_report=analysis.redaction_report,
+            attempts=analysis.attempts,
+        )
+
     async def _apply_interpretation(
         self, finding: Finding, function: AIFunction, output: dict[str, Any]
     ) -> None:
@@ -437,7 +505,12 @@ class AIAnalysisService:
         )
 
     async def _build_prompt(
-        self, db: AsyncSession, finding: Finding, function: AIFunction
+        self,
+        db: AsyncSession,
+        finding: Finding,
+        function: AIFunction,
+        *,
+        group_findings: list[Finding] | None = None,
     ) -> _Prompt:
         assessment = await db.get(Assessment, finding.assessment_id)
         evidence_rows = (
@@ -472,34 +545,44 @@ class AIAnalysisService:
         raw_payload, raw_report = sanitize_data(
             _trim_raw(finding.raw or {}), max_chars=RAW_FIELD_MAX_CHARS
         )
-        payload, payload_report = sanitize_data(
-            {
-                "finding": {
-                    "title": finding.title,
-                    "description": finding.description,
-                    "source": finding.source.value,
-                    "category": finding.category.value,
-                    "owasp_category": finding.owasp_category,
-                    "cwe": finding.cwe,
-                    "affected_path": _relative_endpoint(finding.affected_url),
-                    "http_method": finding.http_method,
-                    "parameter": finding.parameter,
-                    "tool_severity": (
-                        finding.tool_severity.value if finding.tool_severity else None
-                    ),
-                    "tool_confidence": finding.tool_confidence,
-                },
-                "assessment": {
-                    "name": assessment.name if assessment else None,
-                    "selected_categories": (
-                        assessment.selected_categories if assessment else []
-                    ),
-                },
-                "tool_payload": raw_payload,
-                "evidence": evidence_result.text,
+        payload_data = {
+            "finding": {
+                "title": finding.title,
+                "description": finding.description,
+                "source": finding.source.value,
+                "category": finding.category.value,
+                "owasp_category": finding.owasp_category,
+                "cwe": finding.cwe,
+                "affected_path": _relative_endpoint(finding.affected_url),
+                "http_method": finding.http_method,
+                "parameter": finding.parameter,
+                "tool_severity": (
+                    finding.tool_severity.value if finding.tool_severity else None
+                ),
+                "tool_confidence": finding.tool_confidence,
             },
-            max_chars=None,
-        )
+            "assessment": {
+                "name": assessment.name if assessment else None,
+                "selected_categories": (
+                    assessment.selected_categories if assessment else []
+                ),
+            },
+            "tool_payload": raw_payload,
+            "evidence": evidence_result.text,
+        }
+        if group_findings and len(group_findings) > 1:
+            sample_paths = list(
+                dict.fromkeys(
+                    _relative_endpoint(item.affected_url)
+                    for item in group_findings
+                    if item.affected_url
+                )
+            )[:5]
+            payload_data["finding_group"] = {
+                "finding_count": len(group_findings),
+                "sample_affected_paths": sample_paths,
+            }
+        payload, payload_report = sanitize_data(payload_data, max_chars=None)
         payload_json = json.dumps(payload, indent=2, sort_keys=True, default=str)
         user = build_user_prompt(function, payload_json)
         return _Prompt(

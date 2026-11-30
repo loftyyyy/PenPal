@@ -13,6 +13,7 @@ from app.db.enums import (
 from app.db.models import AIAnalysis, AuditLog, Evidence, Finding
 from app.services.ai.base import ProviderError
 from app.services.ai.failover import FailoverProvider
+from app.services.ai.manager import AIAnalysisManager
 from app.services.ai.mock import MockProvider
 from app.services.ai.service import AIAnalysisService, RateLimiter
 from sqlalchemy import func, select
@@ -414,6 +415,74 @@ async def test_concurrency_limit_is_respected(
     provider.gate.set()
     await asyncio.gather(first, second)
     assert provider.max_active == 1
+
+
+async def test_bulk_job_groups_duplicate_alerts_into_one_ai_call(
+    db: AsyncSession, session_factory
+) -> None:
+    user, assessment, finding = await _setup(db)
+    repeated = [
+        await create_finding(
+            db,
+            assessment,
+            title=finding.title,
+            parameter=f"grouped-{index}",
+        )
+        for index in range(2)
+    ]
+    provider = ScriptedProvider([VALID_INTERPRET, VALID_REMEDIATE])
+    service = AIAnalysisService(
+        _settings(),
+        provider,
+        limiter=RateLimiter(1000, 10),
+        retry_base_seconds=0,
+    )
+    manager = AIAnalysisManager(session_factory, _settings(), service=service)
+    try:
+        job = await manager.start_bulk(
+            assessment_id=assessment.id,
+            requested_by=user.id,
+            finding_ids=[finding.id, *(item.id for item in repeated)],
+            force=True,
+        )
+        await manager.wait(job.id)
+    finally:
+        await manager.shutdown()
+
+    assert job.status.value == "completed"
+    assert job.processed == 3
+    assert job.failed == 0
+    assert len(provider.calls) == 2
+    assert '"finding_count": 3' in provider.calls[0]["user"]
+
+    rows = (
+        (
+            await db.execute(
+                select(AIAnalysis).where(
+                    AIAnalysis.finding_id.in_(
+                        [finding.id, *(item.id for item in repeated)]
+                    )
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 6
+    assert {row.function for row in rows} == {
+        AIFunction.INTERPRET,
+        AIFunction.REMEDIATE,
+    }
+    assert all(row.output is not None for row in rows)
+    interpret_outputs = [
+        row.output for row in rows if row.function is AIFunction.INTERPRET
+    ]
+    assert all(output == interpret_outputs[0] for output in interpret_outputs)
+    for item in [finding, *repeated]:
+        await db.refresh(item)
+        assert item.ai_suggested_severity is Severity.HIGH
+        assert item.final_severity is None
+        assert item.verification_status is VerificationStatus.PENDING
 
 
 def test_sanitizer_report_is_json_serialisable() -> None:

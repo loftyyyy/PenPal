@@ -35,8 +35,8 @@ LSRS copy.
 
 ## Running the backend, step by step
 
-Prerequisites: Docker Desktop or Docker Engine with Compose, at least 4 GB free RAM
-(ZAP uses 2 GB), and the repo `.env` filled in.
+Prerequisites: Docker Desktop or Docker Engine with Compose, at least 6 GB free RAM
+(ZAP uses 4 GB), and the repo `.env` filled in.
 
 1. Open a terminal at the repo root:
 
@@ -158,7 +158,7 @@ The backend can run on a web-visible Docker host, but keep the security boundary
 - Set `ENV=production`, strong `SECRET_KEY`, `FIRST_ADMIN_PASSWORD`, `ZAP_API_KEY` and
   `CREDENTIALS_KEY`; `/docs` is disabled in production.
 - Persist `DATA_DIR` (evidence, uploads, reports) and the PostgreSQL volume.
-- Give ZAP at least 2 GB; scanning tools run inside the backend/ZAP containers.
+- Give ZAP at least 4 GB; scanning tools run inside the backend/ZAP containers.
 - Configure `CORS_ORIGINS` to the real frontend origin.
 - The deployed LSRS host must be listed exactly in `ALLOWED_PUBLIC_TARGETS` with
   `ALLOW_PUBLIC_TARGETS=true` and written authorization on file. Every other public

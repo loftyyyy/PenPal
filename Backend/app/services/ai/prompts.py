@@ -53,7 +53,8 @@ Return a JSON object with exactly these fields:
   "references": [string, ...],
   "effort": "low" | "medium" | "high"
 }
-steps must be ordered and actionable. References are well-known sources and are unverified.
+steps must be ordered and actionable. Keep summary concise, at most 4000 characters.
+References are well-known sources and are unverified.
 Do not change the finding's severity or verification state.
 """
 

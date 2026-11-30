@@ -70,7 +70,7 @@ services:
       -config api.addrs.addr.name=.*
       -config api.addrs.addr.regex=true
     # No ports: ZAP is reachable only as http://zap:8090 on the internal network.
-    mem_limit: 2g
+    mem_limit: 4g
     networks:
       - penpal_internal
 

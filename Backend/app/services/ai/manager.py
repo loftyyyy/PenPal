@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings, get_settings
@@ -22,6 +23,24 @@ from app.db.models import Finding
 from app.services.ai.service import AIAnalysisService, get_ai_service
 
 logger = logging.getLogger(__name__)
+
+
+def finding_group_key(finding: Finding) -> tuple[str, str, str, str]:
+    """Collapse repeated tool alerts by source, rule/alert type, CWE and category."""
+    raw = finding.raw if isinstance(finding.raw, dict) else {}
+    rule_id = (
+        raw.get("pluginId")
+        or raw.get("pluginid")
+        or raw.get("alertRef")
+        or raw.get("rule_id")
+    )
+    rule = str(rule_id) if rule_id is not None else (finding.title or "").strip().lower()
+    return (
+        finding.source.value,
+        rule,
+        finding.cwe or "",
+        finding.category.value,
+    )
 
 
 class AIJobStatus(StrEnum):
@@ -115,29 +134,58 @@ class AIAnalysisManager:
         job.status = AIJobStatus.RUNNING
         job.started_at = utcnow()
         try:
-            for finding_id in job.finding_ids:
+            groups: dict[tuple[str, str, str, str], list[int]] = {}
+            async with self.session_factory() as db:
+                for finding_id in job.finding_ids:
+                    finding = await db.get(Finding, finding_id)
+                    if finding is None:
+                        job.failed += 1
+                        job.processed += 1
+                        continue
+                    groups.setdefault(finding_group_key(finding), []).append(
+                        finding.id
+                    )
+
+            for finding_ids in groups.values():
                 try:
                     async with self.session_factory() as db:
-                        finding = await db.get(Finding, finding_id)
-                        if finding is None:
-                            job.failed += 1
-                        else:
+                        findings = list(
+                            (
+                                await db.execute(
+                                    select(Finding).where(
+                                        Finding.id.in_(finding_ids)
+                                    )
+                                )
+                            )
+                            .scalars()
+                            .all()
+                        )
+                        if not findings:
+                            job.failed += len(finding_ids)
+                        elif len(findings) == 1:
                             await self.service.analyze_finding(
                                 db,
-                                finding,
+                                findings[0],
                                 user_id=job.requested_by,
                                 force=job.force,
                             )
-                            await db.commit()
+                        else:
+                            await self.service.analyze_finding_group(
+                                db,
+                                findings,
+                                user_id=job.requested_by,
+                                force=job.force,
+                            )
+                        await db.commit()
                 except asyncio.CancelledError:
                     raise
                 except Exception:
-                    job.failed += 1
+                    job.failed += len(finding_ids)
                     logger.exception(
-                        "Bulk AI analysis failed for finding %s", finding_id
+                        "Bulk AI analysis failed for group %s", finding_ids
                     )
                 finally:
-                    job.processed += 1
+                    job.processed += len(finding_ids)
             if job.total and job.failed == job.total:
                 job.status = AIJobStatus.FAILED
                 job.error = f"AI analysis failed for all {job.total} finding(s)"

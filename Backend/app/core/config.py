@@ -70,7 +70,7 @@ class Settings(BaseSettings):
     zap_max_alerts: int = 1000
     zap_max_message_fetches: int = 100
     zap_message_max_chars: int = 20_000
-    zap_active_threads_per_host: int = 1
+    zap_active_threads_per_host: int = 4
     zap_active_max_rule_minutes: int = 1
     zap_active_max_scan_minutes: int = 30
     zap_active_max_alerts_per_rule: int = 10

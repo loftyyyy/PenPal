@@ -23,7 +23,7 @@ class InterpretOutput(BaseModel):
 class RemediateOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    summary: str = Field(min_length=1, max_length=2000)
+    summary: str = Field(min_length=1, max_length=4000)
     steps: list[str] = Field(min_length=1, max_length=20)
     code_or_config_example: str | None = Field(default=None, max_length=8000)
     references: list[str] = Field(default_factory=list, max_length=20)

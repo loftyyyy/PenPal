@@ -22,6 +22,13 @@ ProgressCallback = Callable[[int], Awaitable[None]]
 StatusReader = Callable[[int], Awaitable[int]]
 StopAction = Callable[[int], Awaitable[None]]
 
+# Active scans only: passive baseline scans keep their current coverage.
+STATIC_ASSET_EXCLUDES = (
+    r"(?i).*/assets/.*",
+    r"(?i).*/media/.*",
+    r"(?i).*\.(?:js|css|map|png|jpe?g|gif|svg|webp|ico|otf|woff2?|ttf|eot)(?:[?#].*)?$",
+)
+
 
 def _truncate(value: Any, limit: int) -> Any:
     if isinstance(value, str) and len(value) > limit:
@@ -61,6 +68,11 @@ class ZapScanRunner:
         client = self._client_factory()
         context_name = f"penpal-scan-{scan.id}"
         context_created = False
+        profile = ZapProfile(scan.profile)
+        excludes = list(context_exclude)
+        if profile == ZapProfile.ACTIVE_LIMITED:
+            excludes.extend(STATIC_ASSET_EXCLUDES)
+        excludes = list(dict.fromkeys(excludes))
         try:
             version = await client.version()
             await progress(3)
@@ -69,7 +81,7 @@ class ZapScanRunner:
             context_created = True
             for regex in context_include:
                 await client.include_in_context(context_name, regex)
-            for regex in context_exclude:
+            for regex in excludes:
                 await client.exclude_from_context(context_name, regex)
             await progress(8)
 
@@ -89,7 +101,7 @@ class ZapScanRunner:
                 client, deadline=deadline, cancel_event=cancel_event, progress=progress
             )
 
-            if ZapProfile(scan.profile) == ZapProfile.ACTIVE_LIMITED:
+            if profile == ZapProfile.ACTIVE_LIMITED:
                 await client.configure_active_scan(self.settings)
                 active_id = await client.active_scan(scan.target, context_id)
                 await self._poll(
@@ -121,7 +133,7 @@ class ZapScanRunner:
                     "name": context_name,
                     "id": context_id,
                     "include": context_include,
-                    "exclude": context_exclude,
+                    "exclude": excludes,
                 },
                 "counts": self._risk_counts(alerts),
                 "alerts": alerts,

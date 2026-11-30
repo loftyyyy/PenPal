@@ -23,9 +23,17 @@ class ScanTimeout(RuntimeError):
 
 
 NMAP_PROFILE_ARGS: dict[NmapProfile, list[str]] = {
-    NmapProfile.QUICK: ["-sT", "-T3", "-F", "-sV", "--version-light"],
-    NmapProfile.STANDARD: ["-sT", "-T3", "--top-ports", "1000", "-sV"],
-    NmapProfile.FULL_TCP: ["-sT", "-T3", "-p-", "-sV"],
+    NmapProfile.QUICK: ["-sT", "-T3", "-sV", "--version-light"],
+    NmapProfile.STANDARD: ["-sT", "-T3", "-sV"],
+    NmapProfile.FULL_TCP: ["-sT", "-T3", "-sV"],
+}
+
+# A profile's default port selector is used only when the caller did not
+# request explicit ports. Combining -F, --top-ports or -p- with -p is invalid.
+NMAP_PROFILE_PORT_ARGS: dict[NmapProfile, list[str]] = {
+    NmapProfile.QUICK: ["-F"],
+    NmapProfile.STANDARD: ["--top-ports", "1000"],
+    NmapProfile.FULL_TCP: ["-p-"],
 }
 
 NMAP_HOST_TIMEOUT: dict[NmapProfile, str] = {
@@ -50,19 +58,22 @@ def build_nmap_argv(profile: NmapProfile, host: str, ports: list[int]) -> list[s
     for port in ports:
         if not isinstance(port, int) or not 1 <= port <= 65535:
             raise NmapRunError("invalid Nmap port")
-    argv = [
-        "nmap",
-        *NMAP_PROFILE_ARGS[profile],
-        "--host-timeout",
-        NMAP_HOST_TIMEOUT[profile],
-        "--max-retries",
-        "2",
-        "-oX",
-        "-",
-    ]
+    argv = ["nmap", *NMAP_PROFILE_ARGS[profile]]
     if ports:
         argv.extend(["-p", ",".join(str(port) for port in ports)])
-    argv.append(host)
+    else:
+        argv.extend(NMAP_PROFILE_PORT_ARGS[profile])
+    argv.extend(
+        [
+            "--host-timeout",
+            NMAP_HOST_TIMEOUT[profile],
+            "--max-retries",
+            "2",
+            "-oX",
+            "-",
+            host,
+        ]
+    )
     return argv
 
 
@@ -109,6 +120,11 @@ class NmapRunner:
         if not stdout:
             raise NmapRunError(
                 "Nmap produced no output" + (f": {stderr_text}" if stderr_text else "")
+            )
+        if process.returncode not in (None, 0):
+            raise NmapRunError(
+                f"Nmap exited with code {process.returncode}"
+                + (f": {stderr_text}" if stderr_text else "")
             )
         return NmapRunResult(
             raw_xml=stdout,
