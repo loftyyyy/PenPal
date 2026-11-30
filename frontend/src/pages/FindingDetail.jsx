@@ -3,12 +3,20 @@ import { Link, useParams } from 'react-router-dom'
 import { Sparkles } from 'lucide-react'
 import api from '../services/api'
 import Spinner from '../components/common/Spinner'
+import AiAnalysisOutput from '../components/findings/AiAnalysisOutput'
 import { getErrorMessage } from '../utils/errors'
 import { labelize } from '../utils/findings'
 import { penpalApi } from '../services/penpalApi'
 import { useAssessments } from '../context/AssessmentContext'
 
 const SEV_OPTS = ['critical', 'high', 'medium', 'low', 'info']
+const AI_RISK_ESTIMATE = {
+  info: [1, 1],
+  low: [2, 2],
+  medium: [3, 3],
+  high: [4, 4],
+  critical: [5, 5],
+}
 const DECISIONS = [
   { value: 'confirmed', label: 'Confirmed' },
   { value: 'false_positive', label: 'False positive' },
@@ -32,6 +40,7 @@ export default function FindingDetail() {
   const [finding, setFinding] = useState(null)
   const [evidence, setEvidence] = useState([])
   const [analyses, setAnalyses] = useState([])
+  const [matrix, setMatrix] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [decision, setDecision] = useState('confirmed')
@@ -46,15 +55,17 @@ export default function FindingDetail() {
     setLoading(true)
     setError('')
     try {
-      const [detail, proof, ai] = await Promise.all([
+      const [detail, proof, ai, severityMatrix] = await Promise.all([
         penpalApi.finding(id),
         penpalApi.evidence(id),
         penpalApi.analyses(id),
+        penpalApi.severityMatrix().catch(() => null),
       ])
       const item = detail.data
       setFinding(item)
       setEvidence(proof.data ?? [])
       setAnalyses(ai.data ?? [])
+      setMatrix(severityMatrix?.data ?? null)
       setDecision(item.verification_status === 'pending' ? 'confirmed' : item.verification_status)
       setLikelihood(item.likelihood ?? '')
       setImpact(item.impact ?? '')
@@ -134,6 +145,15 @@ export default function FindingDetail() {
       ? reason.trim().length >= 10
       : true
 
+  const latestInterpret = analyses.find(
+    (analysis) => analysis.function === 'interpret' && analysis.output && typeof analysis.output === 'object',
+  )
+  const aiOutput = latestInterpret?.output
+  const aiEstimate = AI_RISK_ESTIMATE[aiOutput?.suggested_severity]
+  const likelihoodLabels = matrix?.likelihood?.labels ?? {}
+  const impactLabels = matrix?.impact?.labels ?? {}
+  const score = likelihood && impact ? Number(likelihood) * Number(impact) : null
+
   return (
     <div className="ui-page space-y-4">
       <div>
@@ -206,15 +226,7 @@ export default function FindingDetail() {
               <div className="space-y-2">
                 {[...analyses].reverse().map((analysis) => (
                   <div key={analysis.id} className="ui-panel" style={{ background: 'var(--color-surface-elevated)' }}>
-                    <div className="mb-1 flex flex-wrap items-center gap-2">
-                      <span className="ui-badge ui-badge--info">{labelize(analysis.function)}</span>
-                      <span className="ui-caption">{analysis.provider} · {analysis.model}</span>
-                      <span className="ui-caption">{analysis.latency_ms ? `${analysis.latency_ms} ms` : ''}</span>
-                    </div>
-                    {analysis.error && <p className="text-danger">{analysis.error}</p>}
-                    {analysis.output && (
-                      <pre className="ui-code max-h-64 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(analysis.output, null, 2)}</pre>
-                    )}
+                    <AiAnalysisOutput analysis={analysis} />
                   </div>
                 ))}
               </div>
@@ -246,6 +258,49 @@ export default function FindingDetail() {
 
           <form onSubmit={verify} className="ui-panel space-y-3">
             <p className="ui-section-heading">Verification</p>
+
+            <div className="ui-alert ui-alert--info space-y-2">
+              {aiOutput ? (
+                <>
+                  <p>
+                    AI suggests <strong>{labelize(aiOutput.suggested_severity) || 'no severity'}</strong>
+                    {aiOutput.confidence ? ` with ${aiOutput.confidence} confidence` : ''}.
+                    {typeof aiOutput.likely_false_positive === 'boolean'
+                      ? aiOutput.likely_false_positive ? ' It may be a false positive.' : ' It is not flagged as a false positive.'
+                      : ''}
+                  </p>
+                  {aiOutput.severity_rationale && <p className="ui-caption">{aiOutput.severity_rationale}</p>}
+                  <p className="ui-caption">
+                    AI cannot currently suggest Likelihood or Impact: the interpret schema returns only
+                    severity. Set both yourself from the evidence.
+                  </p>
+                  {aiEstimate && (
+                    <button
+                      type="button"
+                      data-variant="outline"
+                      onClick={() => {
+                        setLikelihood(String(aiEstimate[0]))
+                        setImpact(String(aiEstimate[1]))
+                      }}
+                    >
+                      Use {aiEstimate[0]} × {aiEstimate[1]} estimate
+                    </button>
+                  )}
+                  {aiEstimate && (
+                    <p className="ui-caption">
+                      That estimate is a fixed mapping from AI severity, not an AI prediction of
+                      Likelihood or Impact. Review or change it before confirming.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="ui-caption">
+                  Run Analyze for an advisory severity rationale. Likelihood and Impact are always
+                  set by a human.
+                </p>
+              )}
+            </div>
+
             <label className="block">
               <span className="mb-1 block">Decision</span>
               <select value={decision} onChange={(e) => setDecision(e.target.value)} className="w-full">
@@ -257,16 +312,41 @@ export default function FindingDetail() {
                 <span className="mb-1 block">Likelihood</span>
                 <select value={likelihood} disabled={decision === 'false_positive'} onChange={(e) => setLikelihood(e.target.value)} className="w-full">
                   <option value="">Not set</option>
-                  {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value}</option>)}
+                  {[1, 2, 3, 4, 5].map((value) => (
+                    <option key={value} value={value}>
+                      {value}{likelihoodLabels[value] ? ` — ${labelize(likelihoodLabels[value])}` : ''}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="block">
                 <span className="mb-1 block">Impact</span>
                 <select value={impact} disabled={decision === 'false_positive'} onChange={(e) => setImpact(e.target.value)} className="w-full">
                   <option value="">Not set</option>
-                  {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value}</option>)}
+                  {[1, 2, 3, 4, 5].map((value) => (
+                    <option key={value} value={value}>
+                      {value}{impactLabels[value] ? ` — ${labelize(impactLabels[value])}` : ''}
+                    </option>
+                  ))}
                 </select>
               </label>
+            </div>
+            <div className="ui-caption space-y-1">
+              {matrix?.likelihood?.labels && matrix?.impact?.labels ? (
+                <p>
+                  Likelihood: 1 {labelize(matrix.likelihood.labels[1])} to 5 {labelize(matrix.likelihood.labels[5])}.
+                  Impact: 1 {labelize(matrix.impact.labels[1])} to 5 {labelize(matrix.impact.labels[5])}.
+                </p>
+              ) : (
+                <p>Both scales run from 1 (lowest) to 5 (highest); scale labels are unavailable.</p>
+              )}
+              {matrix?.thresholds?.length > 0 && (
+                <p>
+                  Server score bands:{' '}
+                  {matrix.thresholds.map((band) => `${band.min_score}–${band.max_score} ${labelize(band.severity)}`).join(' · ')}.
+                </p>
+              )}
+              {score !== null && <p>Score {likelihood} × {impact} = {score}; the server assigns final severity.</p>}
             </div>
             {decision === 'confirmed' && (
               <label className="block">

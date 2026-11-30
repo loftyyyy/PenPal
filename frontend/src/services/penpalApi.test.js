@@ -97,6 +97,11 @@ describe('penpalApi backend contract', () => {
     })
   })
 
+  it('uses the severity matrix metadata endpoint', async () => {
+    await penpalApi.severityMatrix()
+    expect(api.get).toHaveBeenCalledWith('/meta/severity-matrix')
+  })
+
   it('uses valid assessment creation field names', async () => {
     const payload = {
       name: 'LSRS',

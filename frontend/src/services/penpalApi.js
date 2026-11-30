@@ -96,6 +96,9 @@ export const penpalApi = {
   audit(id, params) {
     return api.get(`/assessments/${id}/audit-log`, { params })
   },
+  severityMatrix() {
+    return api.get('/meta/severity-matrix')
+  },
 
   reports(id, params) {
     return api.get(`/assessments/${id}/reports`, { params })

@@ -13,6 +13,7 @@ vi.mock('../services/penpalApi', () => ({
     analyses: vi.fn(),
     verifyFinding: vi.fn(),
     analyzeFinding: vi.fn(),
+    severityMatrix: vi.fn(),
   },
 }))
 
@@ -41,6 +42,25 @@ const finding = {
   description: 'CSP header missing.',
 }
 
+const interpretation = {
+  id: 2,
+  function: 'interpret',
+  provider: 'mock',
+  model: 'mock-1',
+  latency_ms: 12,
+  status: 'success',
+  output: {
+    plain_language_explanation: 'The CSP header is missing.',
+    why_it_matters: 'Browser mitigations are weaker.',
+    suggested_severity: 'medium',
+    severity_rationale: 'Exploitation needs a content injection first.',
+    likely_false_positive: false,
+    confidence: 'high',
+    owasp_category: 'A05',
+    verification_hints: ['Check response headers'],
+  },
+}
+
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/findings/9']}>
@@ -56,6 +76,19 @@ beforeEach(() => {
   penpalApi.finding.mockResolvedValue({ data: finding })
   penpalApi.evidence.mockResolvedValue({ data: [] })
   penpalApi.analyses.mockResolvedValue({ data: [] })
+  penpalApi.severityMatrix.mockResolvedValue({
+    data: {
+      likelihood: { labels: { 1: 'rare', 2: 'unlikely', 3: 'possible', 4: 'likely', 5: 'almost certain' } },
+      impact: { labels: { 1: 'negligible', 2: 'minor', 3: 'moderate', 4: 'major', 5: 'severe' } },
+      thresholds: [
+        { min_score: 1, max_score: 2, severity: 'info' },
+        { min_score: 3, max_score: 5, severity: 'low' },
+        { min_score: 6, max_score: 11, severity: 'medium' },
+        { min_score: 12, max_score: 19, severity: 'high' },
+        { min_score: 20, max_score: 25, severity: 'critical' },
+      ],
+    },
+  })
 })
 
 describe('finding verification', () => {
@@ -94,5 +127,48 @@ describe('finding verification', () => {
     await user.selectOptions(screen.getByLabelText('Decision'), 'false_positive')
     const save = screen.getByRole('button', { name: 'Save verification' })
     expect(save).toBeDisabled()
+  })
+
+  it('shows AI output as readable sections with a JSON toggle', async () => {
+    const user = userEvent.setup()
+    penpalApi.analyses.mockResolvedValue({ data: [interpretation] })
+    renderPage()
+
+    await screen.findByText('Missing CSP')
+    expect(screen.getByText('The CSP header is missing.')).toBeInTheDocument()
+    expect(screen.getByText('Check response headers')).toBeInTheDocument()
+    expect(screen.queryByText(/plain_language_explanation/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'JSON' }))
+    expect(screen.getByText(/plain_language_explanation/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Human view' }))
+    expect(screen.getByText('The CSP header is missing.')).toBeInTheDocument()
+  })
+
+  it('labels AI advice as advisory and applies a clearly labelled estimate', async () => {
+    const user = userEvent.setup()
+    penpalApi.analyses.mockResolvedValue({ data: [interpretation] })
+    renderPage()
+
+    await screen.findByText('Missing CSP')
+    expect(screen.getByText(/AI cannot currently suggest Likelihood or Impact/)).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '4 — Likely' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Use 3 × 3 estimate' }))
+    expect(screen.getByLabelText('Likelihood')).toHaveValue('3')
+    expect(screen.getByLabelText('Impact')).toHaveValue('3')
+    expect(screen.getByText(/not an AI prediction of/)).toBeInTheDocument()
+  })
+
+  it('handles an analysis with no stored output', async () => {
+    penpalApi.analyses.mockResolvedValue({
+      data: [{ ...interpretation, id: 3, status: 'failed', output: null, error: 'provider timeout' }],
+    })
+    renderPage()
+
+    await screen.findByText('Missing CSP')
+    expect(screen.getByText('provider timeout')).toBeInTheDocument()
+    expect(screen.getByText('No structured output was stored for this analysis.')).toBeInTheDocument()
   })
 })
