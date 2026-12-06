@@ -103,8 +103,16 @@ function safeJson(output) {
   }
 }
 
-export default function AiAnalysisOutput({ analysis, className = '' }) {
-  const [view, setView] = useState('human')
+export default function AiAnalysisOutput({
+  analysis,
+  className = '',
+  view: controlledView,
+  onViewChange,
+  showViewToggle = true,
+}) {
+  const [localView, setLocalView] = useState('human')
+  const view = controlledView ?? localView
+  const changeView = onViewChange ?? setLocalView
   const output = analysis.output
   const View = VIEWS[analysis.function]
   const json = safeJson(output)
@@ -117,26 +125,28 @@ export default function AiAnalysisOutput({ analysis, className = '' }) {
           <span className="ui-caption">{analysis.provider} · {analysis.model}</span>
           <span className="ui-caption">{analysis.latency_ms ? `${analysis.latency_ms} ms` : ''}</span>
         </div>
-        <div role="tablist" aria-label="AI output view" className="flex gap-1">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'human'}
-            data-variant={view === 'human' ? 'outline' : 'ghost'}
-            onClick={() => setView('human')}
-          >
-            Human view
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'json'}
-            data-variant={view === 'json' ? 'outline' : 'ghost'}
-            onClick={() => setView('json')}
-          >
-            JSON
-          </button>
-        </div>
+        {showViewToggle && (
+          <div role="tablist" aria-label="AI output view" className="flex gap-1">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'human'}
+              data-variant={view === 'human' ? 'outline' : 'ghost'}
+              onClick={() => changeView('human')}
+            >
+              Human view
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'json'}
+              data-variant={view === 'json' ? 'outline' : 'ghost'}
+              onClick={() => changeView('json')}
+            >
+              JSON
+            </button>
+          </div>
+        )}
       </div>
 
       {analysis.error && <p className="mb-2 text-danger">{analysis.error}</p>}
