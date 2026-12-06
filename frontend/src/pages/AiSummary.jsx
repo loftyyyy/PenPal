@@ -1,37 +1,130 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ChevronDown, RotateCw, Sparkles, X } from 'lucide-react'
 import Spinner from '../components/common/Spinner'
+import AiAnalysisOutput from '../components/findings/AiAnalysisOutput'
 import { getErrorMessage } from '../utils/errors'
 import { useAssessments } from '../context/AssessmentContext'
 import { penpalApi } from '../services/penpalApi'
 import { labelize } from '../utils/findings'
 
+function formatRisk(risk) {
+  if (typeof risk === 'string') return `- ${risk}`
+  if (!risk || typeof risk !== 'object') return ''
+  const severity = risk.severity ? `[${risk.severity}] ` : ''
+  const title = risk.title || 'Risk'
+  const impact = risk.impact ? `: ${risk.impact}` : ''
+  return `- ${severity}${title}${impact}`
+}
+
+function composeSummaryText(summary, { appendMissingRisks = true } = {}) {
+  if (!summary) return ''
+  const editedText = summary.edited_text?.trim() || ''
+  if (
+    editedText
+    && (!appendMissingRisks || /(?:^|\n)Key risks\s*\n/i.test(editedText))
+  ) return editedText
+
+  const executiveSummary = summary.output?.executive_summary || summary.text || editedText
+  const risks = Array.isArray(summary.output?.key_risks)
+    ? summary.output.key_risks.map(formatRisk).filter(Boolean)
+    : []
+  const body = editedText || executiveSummary || ''
+  if (risks.length === 0) return body
+  return `${body.trim()}\n\nKey risks\n${risks.join('\n')}`
+}
+
 export default function AiSummary() {
   const { assessmentId, selectedAssessment, loading: assessmentsLoading } = useAssessments()
   const [status, setStatus] = useState(null)
+  const [verificationCounts, setVerificationCounts] = useState({
+    confirmed: 0,
+    pending: 0,
+    false_positive: 0,
+    needs_retest: 0,
+  })
   const [summary, setSummary] = useState(null)
+  const [summarySessionActive, setSummarySessionActive] = useState(false)
+  const [summaryStatus, setSummaryStatus] = useState('none')
+  const [summaryError, setSummaryError] = useState('')
+  const [savedText, setSavedText] = useState('')
+  const [overallRisk, setOverallRisk] = useState(null)
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false)
+  const [showIncludedFindings, setShowIncludedFindings] = useState(false)
+  const [findings, setFindings] = useState([])
+  const [selectedFindingId, setSelectedFindingId] = useState(null)
+  const [selectedScan, setSelectedScan] = useState(null)
+  const [analyses, setAnalyses] = useState({})
+  const [analysisView, setAnalysisView] = useState('human')
+  const [collapsedSections, setCollapsedSections] = useState({ remediation: true })
   const [text, setText] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const confirmedCount = verificationCounts.confirmed
+  const selectedFinding = findings.find((finding) => finding.id === selectedFindingId)
 
-  const load = async () => {
+  const load = async ({ displayStoredSummary = summarySessionActive } = {}) => {
     if (!assessmentId) {
       setStatus(null)
+      setVerificationCounts({ confirmed: 0, pending: 0, false_positive: 0, needs_retest: 0 })
       setSummary(null)
+      setSummarySessionActive(false)
+      setSummaryStatus('none')
+      setSummaryError('')
+      setSavedText('')
+      setOverallRisk(null)
+      setFindings([])
+      setSelectedFindingId(null)
+      setSelectedScan(null)
+      setAnalyses({})
       setLoading(false)
       return
     }
     setLoading(true)
     setError('')
     try {
-      const [statusResponse, summaryResponse] = await Promise.all([
+      const [statusResponse, summaryResponse, findingsResponse, dashboardResponse] = await Promise.all([
         penpalApi.aiStatus(assessmentId),
         penpalApi.summary(assessmentId),
+        penpalApi.findings(assessmentId, {
+          page: 1,
+          page_size: 100,
+          sort: 'last_seen_at',
+          order: 'desc',
+        }),
+        penpalApi.dashboard(assessmentId),
       ])
+      const nextFindings = findingsResponse.data?.items ?? []
+      const nextSummary = summaryResponse.data
+      const latestSummary = displayStoredSummary ? nextSummary?.latest : null
+      const nextText = composeSummaryText(latestSummary)
       setStatus(statusResponse.data)
-      setSummary(summaryResponse.data)
-      setText(summaryResponse.data?.latest?.text ?? '')
+      setVerificationCounts({
+        confirmed: 0,
+        pending: 0,
+        false_positive: 0,
+        needs_retest: 0,
+        ...dashboardResponse.data?.status_counts,
+      })
+      setSummary(displayStoredSummary ? nextSummary : { ...nextSummary, latest: null })
+      setSummaryStatus(latestSummary ? 'done' : 'none')
+      setSummaryError('')
+      setSavedText(nextText)
+      setText(nextText)
+      setOverallRisk(latestSummary?.overall_risk ?? null)
+      if (!displayStoredSummary) setSummarySessionActive(false)
+      setConfirmRegenerate(false)
+      setFindings(nextFindings)
+      const nextSelectedFindingId = nextFindings.some(
+        (finding) => finding.id === selectedFindingId,
+      )
+        ? selectedFindingId
+        : null
+      if (nextSelectedFindingId !== selectedFindingId) {
+        setSelectedScan(null)
+      }
+      setSelectedFindingId(nextSelectedFindingId)
     } catch (e) {
       setError(getErrorMessage(e))
     } finally {
@@ -39,7 +132,57 @@ export default function AiSummary() {
     }
   }
 
-  useEffect(() => { load() }, [assessmentId]) // eslint-disable-line
+  useEffect(() => { load({ displayStoredSummary: false }) }, [assessmentId]) // eslint-disable-line
+
+  useEffect(() => {
+    let active = true
+    if (selectedFinding?.scan_id) {
+      penpalApi.getScan(selectedFinding.scan_id)
+        .then((response) => {
+          if (active) setSelectedScan(response.data ?? null)
+        })
+        .catch(() => {
+          if (active) setSelectedScan(null)
+        })
+    }
+
+    return () => { active = false }
+  }, [selectedFinding?.scan_id])
+
+  const selectFinding = (findingId) => {
+    setSelectedFindingId(findingId)
+    setSelectedScan(null)
+    setAnalysisView('human')
+  }
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      const target = event.target
+      if (
+        target instanceof HTMLElement
+        && (target.isContentEditable || target.closest('input, textarea, select'))
+      ) return
+
+      if (event.key === 'Escape' && selectedFindingId !== null) {
+        selectFinding(null)
+        return
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      if (findings.length === 0) return
+
+      event.preventDefault()
+      const currentIndex = findings.findIndex((finding) => finding.id === selectedFindingId)
+      const nextIndex = event.key === 'ArrowDown'
+        ? (currentIndex + 1 + findings.length) % findings.length
+        : currentIndex <= 0
+          ? findings.length - 1
+          : currentIndex - 1
+      selectFinding(findings[nextIndex].id)
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [findings, selectedFindingId])
 
   const runBulk = async () => {
     setBusy('bulk')
@@ -53,39 +196,120 @@ export default function AiSummary() {
     }
   }
 
-  const generate = async () => {
-    setBusy('generate')
+  const analyzeFinding = async (findingId) => {
+    if (!findingId || analyses[findingId]?.status === 'loading') return
+    setAnalyses((current) => ({
+      ...current,
+      [findingId]: { status: 'loading' },
+    }))
     try {
-      await penpalApi.generateSummary(assessmentId)
-      await load()
+      const { data } = await penpalApi.analyzeFinding(findingId)
+      const results = data?.analyses ?? []
+      setAnalyses((current) => ({
+        ...current,
+        [findingId]: {
+          status: 'done',
+          data: {
+            interpretation: results.find((analysis) => analysis.function === 'interpret') ?? null,
+            remediation: results.find((analysis) => analysis.function === 'remediate') ?? null,
+          },
+        },
+      }))
+      const [statusResponse, findingsResponse] = await Promise.all([
+        penpalApi.aiStatus(assessmentId).catch(() => null),
+        penpalApi.findings(assessmentId, {
+          page: 1,
+          page_size: 100,
+          sort: 'last_seen_at',
+          order: 'desc',
+        }).catch(() => null),
+      ])
+      if (statusResponse) setStatus(statusResponse.data)
+      if (findingsResponse) setFindings(findingsResponse.data?.items ?? [])
     } catch (e) {
-      alert(getErrorMessage(e))
+      setAnalyses((current) => ({
+        ...current,
+        [findingId]: { status: 'error', error: getErrorMessage(e) },
+      }))
+    }
+  }
+
+  const refreshResults = () => {
+    setAnalyses({})
+    setAnalysisView('human')
+    setCollapsedSections({ remediation: true })
+  }
+
+  const generate = async ({ force = false } = {}) => {
+    if (confirmedCount === 0) return
+    if (latest && dirty && !force) {
+      setConfirmRegenerate(true)
+      return
+    }
+    setBusy('generate')
+    setSummaryStatus('loading')
+    setSummaryError('')
+    setConfirmRegenerate(false)
+    try {
+      const { data: generated } = await penpalApi.generateSummary(assessmentId)
+      const generatedText = composeSummaryText(generated)
+      setSummary((current) => ({
+        latest: generated,
+        history: [generated, ...(current?.history ?? [])],
+      }))
+      setText(generatedText)
+      setSavedText(generatedText)
+      setOverallRisk(generated.overall_risk ?? null)
+      setSummarySessionActive(true)
+      setSummaryStatus('done')
+    } catch (e) {
+      setSummaryError(getErrorMessage(e))
+      setSummaryStatus(latest ? 'done' : 'error')
     } finally {
       setBusy('')
     }
   }
 
   const save = async () => {
-    if (!summary?.latest) return
+    if (!latest || approved || !dirty) return
     setBusy('save')
+    setSummaryError('')
     try {
-      await penpalApi.editSummary(summary.latest.id, text.trim())
-      await load()
+      const { data: updated } = await penpalApi.editSummary(latest.id, text)
+      const updatedText = composeSummaryText(updated, { appendMissingRisks: false })
+      setSummary((current) => ({ ...current, latest: updated }))
+      setText(updatedText)
+      setSavedText(updatedText)
+      setOverallRisk(updated.overall_risk ?? overallRisk)
     } catch (e) {
-      alert(getErrorMessage(e))
+      setSummaryError(getErrorMessage(e))
     } finally {
       setBusy('')
     }
   }
 
   const approve = async () => {
-    if (!summary?.latest) return
+    if (!latest || approved) return
     setBusy('approve')
+    setSummaryError('')
     try {
-      await penpalApi.approveSummary(summary.latest.id)
-      await load()
+      let summaryId = latest.id
+      if (dirty) {
+        const { data: updated } = await penpalApi.editSummary(latest.id, text)
+        summaryId = updated.id
+        setSummary((current) => ({ ...current, latest: updated }))
+        setText(composeSummaryText(updated, { appendMissingRisks: false }))
+        setSavedText(composeSummaryText(updated, { appendMissingRisks: false }))
+      }
+      const { data: approvedSummary } = await penpalApi.approveSummary(summaryId)
+      setSummary((current) => ({ ...current, latest: approvedSummary }))
+      setText(composeSummaryText(approvedSummary, { appendMissingRisks: false }))
+      setSavedText(composeSummaryText(approvedSummary, { appendMissingRisks: false }))
+      setOverallRisk(approvedSummary.overall_risk ?? overallRisk)
+      setSummaryStatus('done')
+      setConfirmRegenerate(false)
     } catch (e) {
-      alert(getErrorMessage(e))
+      setSummaryError(getErrorMessage(e))
     } finally {
       setBusy('')
     }
@@ -104,6 +328,32 @@ export default function AiSummary() {
 
   const latest = summary?.latest
   const job = status?.job
+  const approved = latest?.status === 'approved'
+  const dirty = text !== savedText
+  const confirmedFindings = findings.filter(
+    (finding) => finding.verification_status === 'confirmed',
+  )
+  const summaryProviderNotice = latest?.provider === 'mock'
+    ? 'This draft uses the deterministic mock provider, not a live AI model.'
+    : latest?.provider === 'deterministic'
+      ? 'This is a deterministic server summary; the AI provider was not called.'
+      : ''
+  const summaryRisk = overallRisk ? labelize(overallRisk) : '—'
+  const selectedAnalysis = selectedFindingId
+    ? analyses[selectedFindingId] ?? { status: 'idle' }
+    : null
+  const latestInterpretation = selectedAnalysis?.data?.interpretation
+  const latestRemediation = selectedAnalysis?.data?.remediation
+  const selectedScanTitle = selectedScan
+    ? labelize(selectedScan.tool)
+    : selectedFinding?.scan_id
+      ? `Scan #${selectedFinding.scan_id}`
+      : 'Manual finding'
+  const selectedEndpoint = selectedFinding?.affected_url
+    ?? selectedScan?.target
+    ?? selectedAssessment?.target_base_url
+    ?? selectedAssessment?.target_name
+    ?? '—'
 
   return (
     <div className="ui-page space-y-4">
@@ -112,72 +362,400 @@ export default function AiSummary() {
         <p className="ui-caption mt-0.5">{selectedAssessment?.name}</p>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <div className="ui-panel">
-          <p className="ui-section-heading mb-3">AI coverage</p>
-          <div className="grid grid-cols-2 gap-2">
-            {[
-              ['Findings', status?.total_findings ?? 0],
-              ['Interpreted', status?.findings_with_interpretation ?? 0],
-              ['Remediation', status?.findings_with_remediation ?? 0],
-              ['Pending', status?.pending_findings ?? 0],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <p className="ui-caption">{label}</p>
-                <p className="text-text-primary">{value}</p>
-              </div>
-            ))}
-          </div>
-          {job && (
-            <p className="ui-caption mt-2">Job #{job.id}: {job.status} · {job.processed}/{job.total} processed · {job.failed} failed</p>
-          )}
-          <div className="mt-3 flex gap-2">
-            <button onClick={runBulk} disabled={!!busy || job?.status === 'running'} data-variant="primary">
-              {busy === 'bulk' ? 'Queueing…' : 'Analyze unanalyzed'}
-            </button>
-            <button onClick={load} data-variant="outline">Refresh</button>
-          </div>
+      <div className="ui-panel">
+        <p className="ui-section-heading mb-3">AI coverage</p>
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            ['Findings', status?.total_findings ?? 0],
+            ['Interpreted', status?.findings_with_interpretation ?? 0],
+            ['Remediation', status?.findings_with_remediation ?? 0],
+            ['Pending', status?.pending_findings ?? 0],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <p className="ui-caption">{label}</p>
+              <p className="text-text-primary">{value}</p>
+            </div>
+          ))}
         </div>
-
-        <div className="ui-panel">
-          <p className="ui-section-heading mb-3">Assessment summary</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <button onClick={generate} disabled={!!busy} data-variant="primary">{busy === 'generate' ? 'Generating…' : 'Generate draft'}</button>
-            <span className="ui-caption">{latest ? `${latest.status} · ${latest.provider}/${latest.model}` : 'No summary yet'}</span>
-          </div>
+        {job && (
+          <p className="ui-caption mt-2">Job #{job.id}: {job.status} · {job.processed}/{job.total} processed · {job.failed} failed</p>
+        )}
+        <div className="mt-3 flex gap-2">
+          <button onClick={runBulk} disabled={!!busy || job?.status === 'running'} data-variant="primary">
+            {busy === 'bulk' ? 'Queueing…' : 'Analyze unanalyzed'}
+          </button>
+          <button onClick={load} data-variant="outline">Refresh</button>
         </div>
       </div>
 
-      <div className="ui-panel space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="ui-section-heading">Summary text</p>
-          {latest && <span className="ui-caption">Overall risk: {latest.overall_risk ? labelize(latest.overall_risk) : '—'}</span>}
+      <section className="space-y-3" aria-labelledby="finding-analysis-heading">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 id="finding-analysis-heading" className="ui-section-heading">Finding analysis</h2>
+            <p className="ui-caption mt-1">Review scan interpretation and remediation suggestions by finding.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={refreshResults}
+              data-variant="outline"
+            >
+              Refresh results
+            </button>
+            <button
+              onClick={() => analyzeFinding(selectedFindingId)}
+              disabled={!selectedFindingId || selectedAnalysis?.status === 'loading'}
+              data-variant="primary"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {selectedAnalysis?.status === 'loading'
+                ? 'Analyzing…'
+                : selectedAnalysis?.status === 'done'
+                  ? 'Re-analyze'
+                  : 'Analyze finding'}
+            </button>
+          </div>
         </div>
+
+        {findings.length === 0 ? (
+          <div className="ui-panel">
+            <p className="text-text-secondary">No findings are available for this assessment yet.</p>
+          </div>
+        ) : (
+          <div className={`grid items-stretch gap-4 ${selectedFindingId ? 'min-[761px]:grid-cols-[minmax(260px,380px)_minmax(0,1fr)]' : 'grid-cols-1'}`}>
+            <div
+              className={`ui-panel min-h-0 space-y-1 overflow-y-auto ${selectedFindingId ? 'max-[760px]:hidden' : ''}`}
+              role="list"
+              aria-label="Assessment findings"
+            >
+              {findings.map((finding) => {
+                const isSelected = finding.id === selectedFindingId
+                const findingAnalysis = analyses[finding.id]
+                return (
+                  <button
+                    key={finding.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => selectFinding(finding.id)}
+                    data-variant={isSelected ? 'outline' : 'ghost'}
+                    className="h-auto w-full justify-start whitespace-normal text-left"
+                  >
+                    <span className="block min-w-0 flex-1">
+                      <span className="block truncate font-medium text-text-primary">{finding.title}</span>
+                      <span className="ui-caption mt-1 block">
+                        {labelize(finding.category)} · {labelize(finding.source)} · {labelize(finding.verification_status)}
+                      </span>
+                    </span>
+                    <span className="ui-badge ui-badge--neutral shrink-0">
+                      {finding.ai_suggested_severity
+                        ? `AI ${labelize(finding.ai_suggested_severity)}`
+                        : finding.tool_severity
+                          ? `Tool ${labelize(finding.tool_severity)}`
+                          : 'Unrated'}
+                    </span>
+                    {findingAnalysis?.status === 'done' && (
+                      <span className="ui-badge ui-badge--success shrink-0">Analyzed</span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+
+            {selectedFindingId && selectedFinding && (
+              <div className="ui-panel min-h-0 min-w-0 space-y-3" aria-label="Selected finding analysis">
+                <>
+                  <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
+                    <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">
+                      <h3 className="font-semibold text-text-primary sm:col-span-2">{selectedFinding.title}</h3>
+                      <div className="min-w-0">
+                        <p className="ui-caption">Scan</p>
+                        <p className="text-text-primary">{selectedScanTitle}</p>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="ui-caption">Category</p>
+                        <p className="text-text-primary">{labelize(selectedFinding.category)}</p>
+                      </div>
+                      <div className="min-w-0 sm:col-span-2">
+                        <p className="ui-caption">Affected endpoint</p>
+                        <p className="break-all font-mono text-text-primary">{selectedEndpoint ?? '—'}</p>
+                      </div>
+                      <Link
+                        to={`/findings/${selectedFinding.id}`}
+                        className="text-primary hover:underline sm:col-span-2"
+                      >
+                        Review evidence and verify finding
+                      </Link>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => selectFinding(null)}
+                      aria-label="Close finding analysis"
+                      title="Close"
+                      data-variant="ghost"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  {selectedAnalysis.status === 'idle' && (
+                    <div className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-sm border border-dashed border-border p-4 text-center">
+                      <p className="text-text-secondary">AI interpretation and remediation are generated on demand.</p>
+                      <button
+                        type="button"
+                        onClick={() => analyzeFinding(selectedFinding.id)}
+                        data-variant="primary"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" /> Analyze finding
+                      </button>
+                    </div>
+                  )}
+                  {selectedAnalysis.status === 'loading' && (
+                    <div className="space-y-3" role="status" aria-label="Analyzing finding">
+                      <Spinner className="py-6" />
+                      <p className="ui-caption text-center">Analyzing finding evidence…</p>
+                    </div>
+                  )}
+                  {selectedAnalysis.status === 'error' && (
+                    <div className="space-y-3">
+                      <p role="alert" className="ui-alert ui-alert--danger">{selectedAnalysis.error}</p>
+                      <button
+                        type="button"
+                        onClick={() => analyzeFinding(selectedFinding.id)}
+                        data-variant="outline"
+                      >
+                        Retry analysis
+                      </button>
+                    </div>
+                  )}
+                  {selectedAnalysis.status === 'done' && (
+                    <div className="space-y-3">
+                      <div role="tablist" aria-label="Analysis output view" className="flex gap-1">
+                        {[
+                          ['human', 'Human view'],
+                          ['json', 'JSON'],
+                        ].map(([view, label]) => (
+                          <button
+                            key={view}
+                            type="button"
+                            role="tab"
+                            aria-selected={analysisView === view}
+                            data-variant={analysisView === view ? 'outline' : 'ghost'}
+                            onClick={() => setAnalysisView(view)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {[
+                        ['interpretation', 'Interpretation', latestInterpretation],
+                        ['remediation', 'Remediation', latestRemediation],
+                      ].map(([key, title, analysis]) => (
+                        <section key={key} className="border-b border-border pb-3 last:border-0">
+                          <button
+                            type="button"
+                            className="flex w-full items-center justify-between gap-2 text-left"
+                            aria-expanded={!collapsedSections[key]}
+                            onClick={() => setCollapsedSections((current) => ({
+                              ...current,
+                              [key]: !current[key],
+                            }))}
+                          >
+                            <span className="ui-section-heading">{title}</span>
+                            <span className="flex items-center gap-2">
+                              <span className="ui-caption">{analysis ? labelize(analysis.status) : 'Unavailable'}</span>
+                              <ChevronDown className={`h-4 w-4 transition-transform ${collapsedSections[key] ? '-rotate-90' : ''}`} aria-hidden="true" />
+                            </span>
+                          </button>
+                          {!collapsedSections[key] && (
+                            <div className="pt-3">
+                              {analysis ? (
+                                <AiAnalysisOutput
+                                  analysis={analysis}
+                                  view={analysisView}
+                                  showViewToggle={false}
+                                />
+                              ) : (
+                                <p className="text-text-secondary">No {title.toLowerCase()} result was returned.</p>
+                              )}
+                            </div>
+                          )}
+                        </section>
+                      ))}
+                    </div>
+                  )}
+                </>
+              </div>
+            )}
+          </div>
+        )}
+        {findings.length >= 100 && (
+          <p className="ui-caption">Showing the latest 100 findings. Use the Findings page to browse the full list.</p>
+        )}
+      </section>
+
+      <section className="ui-panel space-y-3" aria-labelledby="assessment-summary-heading">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 id="assessment-summary-heading" className="ui-section-heading">Assessment summary</h2>
+            <p className="ui-caption mt-1">
+              {latest ? `${latest.status} · ${latest.provider}/${latest.model}` : 'No draft yet'}
+            </p>
+          </div>
+          {latest && (
+            <button onClick={() => generate()} disabled={!!busy || confirmedCount === 0} data-variant="outline">
+              <RotateCw className="h-3.5 w-3.5" />
+              {busy === 'generate' ? 'Generating…' : 'Regenerate'}
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <div className="flex flex-wrap gap-2">
+            <span className="ui-badge ui-badge--success">
+              {verificationCounts.confirmed} confirmed · included
+            </span>
+            <span className="ui-badge ui-badge--neutral">
+              {verificationCounts.pending} pending · excluded
+            </span>
+            <span className="ui-badge ui-badge--neutral">
+              {verificationCounts.false_positive} false positive · excluded
+            </span>
+            <span className="ui-badge ui-badge--neutral">
+              {verificationCounts.needs_retest} needs retest · excluded
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowIncludedFindings((current) => !current)}
+            aria-expanded={showIncludedFindings}
+            data-variant="ghost"
+            className="inline-flex items-center gap-1 text-primary"
+          >
+            Review findings
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showIncludedFindings ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+        </div>
+        {showIncludedFindings && (
+          <div className="space-y-2 border-t border-border pt-3" aria-label="Included confirmed findings">
+            {confirmedFindings.length > 0 ? confirmedFindings.map((finding) => (
+              <Link
+                key={finding.id}
+                to={`/findings/${finding.id}`}
+                className="flex items-center justify-between gap-3 rounded-sm border border-border px-3 py-2 hover:bg-surface-elevated"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-text-primary">{finding.title}</span>
+                  <span className="ui-caption">{labelize(finding.category)}</span>
+                </span>
+                <span className={`ui-badge ui-badge--severity ui-badge--${finding.final_severity || 'info'}`}>
+                  {labelize(finding.final_severity || 'info')}
+                </span>
+              </Link>
+            )) : (
+              <p className="text-text-secondary">No confirmed findings are available in the current list.</p>
+            )}
+            {confirmedCount > confirmedFindings.length && (
+              <p className="ui-caption">
+                Showing {confirmedFindings.length} of {confirmedCount} confirmed findings.{' '}
+                <Link to="/findings" className="text-primary hover:underline">Open Findings</Link>
+              </p>
+            )}
+          </div>
+        )}
         {!latest ? (
-          <p className="text-text-secondary">Generate a draft from confirmed findings, then review and approve it.</p>
+          <div className="border-t border-border p-5">
+            {summaryStatus === 'loading' ? (
+              <div className="flex min-h-40 flex-col items-center justify-center gap-3">
+                <Spinner />
+                <p className="ui-caption">Generating executive summary and key risks…</p>
+              </div>
+            ) : summaryStatus === 'error' ? (
+              <div className="flex min-h-40 flex-col items-center justify-center gap-3">
+                <p role="alert" className="ui-alert ui-alert--danger">{summaryError}</p>
+                <button onClick={() => generate({ force: true })} disabled={confirmedCount === 0} data-variant="primary">
+                  Retry generation
+                </button>
+              </div>
+            ) : (
+              <div className="flex min-h-40 flex-col items-center justify-center gap-4 rounded-sm border border-dashed border-border p-5 text-center">
+                <p className="text-text-secondary">
+                  Generate an AI-assisted executive summary and key risks from the {confirmedCount} confirmed finding{confirmedCount === 1 ? '' : 's'}.
+                </p>
+                <button
+                  onClick={() => generate()}
+                  disabled={confirmedCount === 0}
+                  data-variant="primary"
+                >
+                  <Sparkles className="h-3.5 w-3.5" /> Generate draft
+                </button>
+              </div>
+            )}
+          </div>
         ) : (
           <>
-            <textarea
-              rows={12}
-              maxLength={6000}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              className="w-full"
-            />
-            <div className="flex flex-wrap gap-2">
-              <button onClick={save} disabled={!!busy || !text.trim() || text === latest.text} data-variant="outline">
-                {busy === 'save' ? 'Saving…' : 'Save edits'}
-              </button>
-              {latest.status !== 'approved' ? (
-                <button onClick={approve} disabled={!!busy || text !== latest.text} data-variant="primary">
-                  {busy === 'approve' ? 'Approving…' : 'Approve summary'}
-                </button>
-              ) : <span className="ui-badge ui-badge--success">Approved summary in use</span>}
-            </div>
-            {text !== latest.text && <p className="ui-caption">Save edits before approving.</p>}
+            {summaryStatus === 'loading' ? (
+              <div className="flex min-h-40 flex-col items-center justify-center gap-3 border-t border-border">
+                <Spinner />
+                <p className="ui-caption">Generating executive summary and key risks…</p>
+              </div>
+            ) : (
+              <div className="space-y-4 border-t border-border p-5">
+                <header className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="ui-section-heading">Executive summary &amp; key risks</h3>
+                  <span className={`ui-badge ui-badge--severity ui-badge--${overallRisk || 'info'}`}>
+                    Overall risk: {summaryRisk}
+                  </span>
+                </header>
+                {summaryError && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p role="alert" className="ui-alert ui-alert--danger">{summaryError}</p>
+                    <button onClick={() => generate({ force: true })} disabled={approved || confirmedCount === 0} data-variant="outline">
+                      Retry
+                    </button>
+                  </div>
+                )}
+                {summaryProviderNotice && (
+                  <p className="ui-alert ui-alert--warning">{summaryProviderNotice}</p>
+                )}
+                <p className="ui-caption">
+                  {approved
+                    ? 'Approved. Editing is locked.'
+                    : `AI-generated draft based on ${confirmedCount} confirmed findings. Review and edit before approving.`}
+                </p>
+                <textarea
+                  aria-label="Executive summary and key risks"
+                  rows={14}
+                  minLength={1}
+                  maxLength={6000}
+                  value={text}
+                  disabled={approved}
+                  onChange={(event) => setText(event.target.value)}
+                  className="min-h-[340px] w-full"
+                />
+                {confirmRegenerate && !approved && (
+                  <div className="ui-alert ui-alert--warning flex flex-wrap items-center justify-between gap-2">
+                    <span>Regenerating will replace your unsaved edits.</span>
+                    <div className="flex gap-2">
+                      <button onClick={() => setConfirmRegenerate(false)} data-variant="outline">Keep editing</button>
+                      <button onClick={() => generate({ force: true })} disabled={!!busy} data-variant="danger">Discard and regenerate</button>
+                    </div>
+                  </div>
+                )}
+                <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                  <p className="ui-caption">
+                    {dirty ? 'Unsaved edits · save before approving' : 'Advisory summary based on confirmed findings only. Review before approval.'}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button onClick={save} disabled={!dirty || approved || !!busy} data-variant="outline">
+                      {busy === 'save' ? 'Saving…' : 'Save edits'}
+                    </button>
+                    <button onClick={approve} disabled={approved || !!busy || summaryStatus !== 'done'} data-variant="primary">
+                      {busy === 'approve' ? 'Approving…' : approved ? 'Approved' : 'Approve summary'}
+                    </button>
+                  </div>
+                </footer>
+              </div>
+            )}
           </>
         )}
-      </div>
+      </section>
     </div>
   )
 }
