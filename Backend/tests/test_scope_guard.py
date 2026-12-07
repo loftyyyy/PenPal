@@ -8,7 +8,12 @@ import pytest
 from app.core.config import Settings
 from app.db.enums import AssessmentStatus, ScanTool, ScopeKind
 from app.db.models import Assessment, ScopeItem
-from app.services.scope_guard import ScopeGuard, normalize_scope_value, normalize_target
+from app.services.scope_guard import (
+    ScopeGuard,
+    normalize_scope_value,
+    normalize_target,
+    scope_diagnostics,
+)
 
 
 def make_settings(**overrides: object) -> Settings:
@@ -273,7 +278,7 @@ async def run_guard(
             "http://internal.test/",
             [rule(ScopeKind.CIDR, "192.168.1.0/24")],
             False,
-            "not every resolved address",
+            "not every address returned by DNS",
         ),
         (
             "http://unknown.test/",
@@ -343,6 +348,48 @@ async def test_invalid_port_rejected() -> None:
     )
     assert not decision.allowed
     assert "between 1 and 65535" in " ".join(decision.reasons)
+
+
+@pytest.mark.parametrize(
+    ("reason", "code"),
+    [
+        ("authorization has not been confirmed for this assessment", "authorization_unconfirmed"),
+        ("assessment is archived", "assessment_archived"),
+        ("DNS resolution failed for example.test", "dns_resolution_failed"),
+        (
+            "target resolves to an address outside ALLOWED_TARGET_NETWORKS",
+            "network_not_allowed",
+        ),
+        (
+            "not every address returned by DNS is covered by in-scope IP/CIDR rules",
+            "partial_ip_coverage",
+        ),
+        ("out-of-scope rules override in-scope rules", "out_of_scope_override"),
+        ("target matches out-of-scope rule cidr:10.0.0.0/8", "out_of_scope_rule"),
+        (
+            "requested ports are not covered by in-scope port rules: 80",
+            "ports_not_covered",
+        ),
+        (
+            "requested ports match out-of-scope port rules: 22",
+            "ports_out_of_scope",
+        ),
+        ("ports must be integers between 1 and 65535", "invalid_ports"),
+        (
+            "target does not match any in-scope rule (default deny)",
+            "no_scope_match",
+        ),
+        (
+            "ZAP targets must be absolute http(s) URLs",
+            "invalid_target",
+        ),
+    ],
+)
+def test_scope_diagnostics_maps_reasons(reason: str, code: str) -> None:
+    diagnostics = scope_diagnostics([reason], ScanTool.NMAP)
+    assert diagnostics[0]["code"] == code
+    assert diagnostics[0]["reason"] == reason
+    assert diagnostics[0]["fix"]
 
 
 async def test_dns_transient_failure_is_retried() -> None:

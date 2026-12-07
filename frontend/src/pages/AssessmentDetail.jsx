@@ -252,6 +252,16 @@ export default function AssessmentDetail() {
                 {dryRunResult.error ?? (dryRunResult.allowed ? 'Allowed' : 'Blocked')}
               </p>
               {dryRunResult.reasons?.length > 0 && <p className="text-text-muted">{dryRunResult.reasons.join('; ')}</p>}
+              {dryRunResult.guidance?.length > 0 && (
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-text-muted">
+                  {dryRunResult.guidance.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+              )}
+              {dryRunResult.expected_scope?.length > 0 && (
+                <p className="mt-1 text-text-muted">
+                  Expected scope: {dryRunResult.expected_scope.join(' or ')}
+                </p>
+              )}
             </div>
           )}
         </div>

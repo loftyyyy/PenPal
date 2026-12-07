@@ -98,4 +98,33 @@ describe('assessment detail', () => {
     })
     expect(await screen.findByText('Allowed')).toBeInTheDocument()
   })
+
+  it('shows actionable scope rejection guidance', async () => {
+    const user = userEvent.setup()
+    const confirmed = { ...assessment, authorization_confirmed: true }
+    penpalApi.getAssessment.mockResolvedValue({ data: confirmed })
+    penpalApi.checkScope.mockResolvedValue({
+      data: {
+        allowed: false,
+        reasons: ['target does not match any in-scope rule (default deny)'],
+        guidance: ['Add an in-scope entry covering the scan target.'],
+        expected_scope: ['host (example.com)', 'url_prefix (https://example.com/)'],
+      },
+    })
+    renderPage()
+
+    const input = await screen.findByPlaceholderText('Dry-run a URL against scope')
+    await user.type(input, 'http://target:3000/')
+    await user.click(screen.getByRole('button', { name: 'Check' }))
+
+    expect(await screen.findByText('Blocked')).toBeInTheDocument()
+    expect(
+      screen.getByText('Add an in-scope entry covering the scan target.'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Expected scope: host (example.com) or url_prefix (https://example.com/)',
+      ),
+    ).toBeInTheDocument()
+  })
 })

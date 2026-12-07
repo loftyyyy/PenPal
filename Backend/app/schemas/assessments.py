@@ -145,3 +145,7 @@ class ScopeCheckResponse(BaseModel):
     matched_rules: list[str] = Field(default_factory=list)
     zap_context_include: list[str] = Field(default_factory=list)
     zap_context_exclude: list[str] = Field(default_factory=list)
+    diagnostics: list[dict[str, str]] = Field(default_factory=list)
+    guidance: list[str] = Field(default_factory=list)
+    expected_scope: list[str] = Field(default_factory=list)
+    target_format: str | None = None

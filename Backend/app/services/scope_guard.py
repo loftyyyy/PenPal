@@ -60,8 +60,8 @@ class ScopeDecision:
     context_include: list[str] = field(default_factory=list)
     context_exclude: list[str] = field(default_factory=list)
 
-    def summary(self) -> dict[str, object]:
-        return {
+    def summary(self, tool: ScanTool | None = None) -> dict[str, object]:
+        payload: dict[str, object] = {
             "allowed": self.allowed,
             "reasons": self.reasons,
             "target": None
@@ -77,10 +77,122 @@ class ScopeDecision:
             "zap_context_include": self.context_include,
             "zap_context_exclude": self.context_exclude,
         }
+        if tool is not None:
+            diagnostics = scope_diagnostics(self.reasons, tool)
+            payload["diagnostics"] = diagnostics
+            payload["guidance"] = list(
+                dict.fromkeys(item["fix"] for item in diagnostics)
+            )
+            payload.update(scope_expectation(tool))
+        return payload
 
 
 def _deny(reasons: list[str], target: NormalizedTarget | None = None) -> ScopeDecision:
     return ScopeDecision(allowed=False, reasons=reasons, target=target)
+
+
+def scope_expectation(tool: ScanTool) -> dict[str, object]:
+    """Human-readable scope entries and target shape for a scanner."""
+    common = ["host (example.com)", "ip (10.0.0.5)", "cidr (10.0.0.0/24)"]
+    if tool is ScanTool.NMAP:
+        return {
+            "expected_scope": common,
+            "target_format": (
+                "Nmap expects a hostname or IP address. A URL prefix scope "
+                "entry does not authorize Nmap."
+            ),
+        }
+    if tool in {
+        ScanTool.ZAP,
+        ScanTool.WHATWEB,
+        ScanTool.CURL,
+        ScanTool.HTTP_CHECKS,
+    }:
+        return {
+            "expected_scope": [
+                "url_prefix (https://example.com/)",
+                *common,
+            ],
+            "target_format": (
+                "This scanner expects an absolute http(s) URL, for example "
+                "https://example.com/."
+            ),
+        }
+    return {
+        "expected_scope": common,
+        "target_format": "This scanner expects a hostname or IP address.",
+    }
+
+
+def scope_diagnostics(
+    reasons: list[str], tool: ScanTool
+) -> list[dict[str, str]]:
+    """Map guard reasons to stable codes and a fix for the assessor."""
+    expectation = scope_expectation(tool)["target_format"]
+    diagnostics: list[dict[str, str]] = []
+    for reason in reasons:
+        low = reason.lower()
+        if "authorization has not been confirmed" in low:
+            code = "authorization_unconfirmed"
+            fix = "Confirm authorization on the assessment, then retry the scan."
+        elif "assessment is archived" in low:
+            code = "assessment_archived"
+            fix = "Restore or create an active assessment before scanning."
+        elif "dns resolution" in low:
+            code = "dns_resolution_failed"
+            fix = "Check the target hostname and retry; the host must resolve from the backend."
+        elif "outside allowed_target_networks" in low:
+            code = "network_not_allowed"
+            fix = (
+                "This host resolves to a network PenPal is not allowed to scan. "
+                "Use a private/loopback target, or ask an administrator to allow "
+                "the exact public host."
+            )
+        elif "not every address returned by dns" in low:
+            code = "partial_ip_coverage"
+            fix = (
+                "Add in-scope IP or CIDR entries covering every address returned "
+                "by DNS for this host."
+            )
+        elif "requested ports are not covered" in low:
+            code = "ports_not_covered"
+            fix = (
+                "Add in-scope port entries for every explicit Nmap port, or "
+                "remove the port entries to allow the profile defaults."
+            )
+        elif "requested ports match out-of-scope" in low:
+            code = "ports_out_of_scope"
+            fix = "Remove the out-of-scope port rule or choose another port."
+        elif "ports must be integers" in low:
+            code = "invalid_ports"
+            fix = "Use ports between 1 and 65535."
+        elif "out-of-scope" in low and "override" in low:
+            code = "out_of_scope_override"
+            fix = "Remove the conflicting out-of-scope rule or choose another target."
+        elif "out-of-scope" in low:
+            code = "out_of_scope_rule"
+            fix = "Remove the conflicting out-of-scope rule or choose another target."
+        elif "does not match any in-scope rule" in low:
+            code = "no_scope_match"
+            fix = (
+                "Add an in-scope entry covering the scan target. "
+                f"{expectation}"
+            )
+        elif (
+            "absolute http" in low
+            or "only http and https" in low
+            or "malformed target" in low
+            or "target host" in low
+            or "host targets" in low
+            or "userinfo" in low
+        ):
+            code = "invalid_target"
+            fix = f"Correct the target format. {expectation}"
+        else:
+            code = "scope_denied"
+            fix = f"Review the assessment scope and target. {expectation}"
+        diagnostics.append({"code": code, "reason": reason, "fix": fix})
+    return diagnostics
 
 
 def _canonical_ip(
@@ -501,8 +613,7 @@ class ScopeGuard:
         denied_ips = self._network_allowed(resolved, target.host)
         if denied_ips:
             reasons.append(
-                "target resolves to addresses outside ALLOWED_TARGET_NETWORKS: "
-                + ", ".join(denied_ips)
+                "target resolves to an address outside ALLOWED_TARGET_NETWORKS"
             )
 
         matched: list[str] = []
@@ -584,8 +695,8 @@ class ScopeGuard:
             ]
             if uncovered:
                 reasons.append(
-                    "not every resolved address is covered by in-scope IP/CIDR rules: "
-                    + ", ".join(uncovered)
+                    "not every address returned by DNS is covered by in-scope "
+                    "IP/CIDR rules"
                 )
 
         if out_hit:
