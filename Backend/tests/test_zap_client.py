@@ -114,7 +114,7 @@ async def test_active_scan_options_use_integer_parameter() -> None:
         "/JSON/ascan/action/setOptionMaxScanDurationInMins/",
         "/JSON/ascan/action/setOptionMaxAlertsPerRule/",
     ]
-    assert [params["Integer"] for _, params in seen] == ["1", "1", "30", "10"]
+    assert [params["Integer"] for _, params in seen] == ["4", "1", "30", "10"]
 
 
 async def test_retries_server_errors_then_succeeds() -> None:

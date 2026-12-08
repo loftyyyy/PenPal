@@ -271,7 +271,9 @@ class HttpCheckRunner:
         started = utcnow()
 
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(min(15.0, max(3.0, float(self.settings.ai_timeout_seconds)))),
+            timeout=httpx.Timeout(
+                max(1.0, float(self.settings.http_check_timeout_seconds))
+            ),
             follow_redirects=False,
             transport=self.transport,
         ) as client:
@@ -364,24 +366,63 @@ class HttpCheckRunner:
                     f"blocked out-of-scope request to {urlsplit(url).path or '/'}"
                 )
                 return None
-            now = asyncio.get_running_loop().time()
-            wait = max(0.0, self._last_request + 1 / self._limits.max_rps - now)
-            if wait:
-                await asyncio.sleep(wait)
-            self._last_request = asyncio.get_running_loop().time()
-            self._requests += 1
             request_headers = dict(headers or {})
             if cookies:
                 request_headers["Cookie"] = "; ".join(
                     f"{key}={value}" for key, value in cookies.items()
                 )
-            response = await client.request(
-                method,
-                url,
-                headers=request_headers,
-                data=data,
-                json=json_body,
-            )
+            attempts = 2 if method in {"GET", "HEAD"} else 1
+            response: httpx.Response | None = None
+            for attempt in range(attempts):
+                if self._requests >= self._limits.max_requests:
+                    raise HttpCheckLimitReached(
+                        f"request budget of {self._limits.max_requests} reached; "
+                        "remaining checks skipped"
+                    )
+                now = asyncio.get_running_loop().time()
+                wait = max(
+                    0.0, self._last_request + 1 / self._limits.max_rps - now
+                )
+                if wait:
+                    await asyncio.sleep(wait)
+                self._last_request = asyncio.get_running_loop().time()
+                self._requests += 1
+                try:
+                    response = await client.request(
+                        method,
+                        url,
+                        headers=request_headers,
+                        data=data,
+                        json=json_body,
+                    )
+                    break
+                except httpx.HTTPError as exc:
+                    path_label = urlsplit(url).path or "/"
+                    if (
+                        isinstance(exc, httpx.TransportError)
+                        and attempt + 1 < attempts
+                    ):
+                        self._notes.append(
+                            f"retrying {method} {path_label} after "
+                            f"{type(exc).__name__}"
+                        )
+                        await asyncio.sleep(1.0)
+                        continue
+                    if isinstance(exc, httpx.TimeoutException):
+                        timeout = max(
+                            1.0,
+                            float(self.settings.http_check_timeout_seconds),
+                        )
+                        raise HttpCheckError(
+                            f"HTTP request timed out after {timeout:g}s: "
+                            f"{path_label}"
+                        ) from exc
+                    raise HttpCheckError(
+                        f"HTTP request failed for {path_label}: "
+                        f"{type(exc).__name__}"
+                    ) from exc
+            if response is None:
+                raise HttpCheckError("HTTP request failed without a response")
             self._remember_cookies(response)
             location = response.headers.get("location")
             if (

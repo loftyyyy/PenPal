@@ -130,8 +130,24 @@ async def create_scan(
         context="scan_request",
     )
     if not decision.allowed:
+        summary = decision.summary(payload.tool)
+        diagnostics = summary.get("diagnostics") or []
+        message = (
+            diagnostics[0]["reason"]
+            if diagnostics
+            else "Scan target rejected by the scope guard"
+        )
         raise ScopeViolationError(
-            "Scan target rejected by the scope guard", decision.reasons
+            message,
+            {
+                "tool": payload.tool.value,
+                "target": payload.target.strip(),
+                "reasons": summary["reasons"],
+                "diagnostics": diagnostics,
+                "guidance": summary["guidance"],
+                "expected_scope": summary["expected_scope"],
+                "target_format": summary["target_format"],
+            },
         )
 
     scan = Scan(

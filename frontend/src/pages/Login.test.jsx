@@ -5,7 +5,7 @@ import { AuthProvider } from '../context/AuthContext'
 import Login from './Login'
 
 describe('login page', () => {
-  it('renders the PenPal logo and credential fields', () => {
+  it('renders credential fields and the sign-in action', () => {
     const markup = renderToStaticMarkup(
       <MemoryRouter>
         <AuthProvider>
@@ -14,8 +14,9 @@ describe('login page', () => {
       </MemoryRouter>,
     )
 
-    expect(markup).toContain('src="/logo.png"')
+    expect(markup).toContain('Test with intent.')
     expect(markup).toContain('type="email"')
     expect(markup).toContain('type="password"')
+    expect(markup).toContain('Sign in')
   })
 })

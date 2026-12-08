@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 
 import httpx
+import pytest
 from app.core.config import get_settings
 from app.db.enums import (
     ScanStatus,
@@ -351,6 +352,76 @@ async def test_auth_limited_user_enumeration_and_weak_password(
     assert "http-auth:user-enumeration" in rule_ids
     assert "http-auth:weak-password:admin" in rule_ids
     assert any("lockout test skipped" in note for note in result.document["notes"])
+
+
+async def test_config_baseline_timeout_has_clear_error(
+    db: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    user = await create_user(db, email="http-timeout@example.test")
+    assessment = await create_assessment(db, user=user, authorized=True)
+    await add_scope(db, assessment, ScopeKind.HOST, "127.0.0.1")
+    scan = await _scan(db, assessment)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("read timed out")
+
+    settings = get_settings().model_copy(
+        update={"http_check_timeout_seconds": 1}
+    )
+    runner = service.HttpCheckRunner(
+        settings, session_factory, transport=httpx.MockTransport(handler)
+    )
+
+    async def progress(_value: int) -> None:
+        return None
+
+    with pytest.raises(service.HttpCheckError, match="timed out after 1s: /"):
+        await runner.run(
+            scan=scan,
+            assessment=assessment,
+            rules=await _rules(db, assessment.id),
+            user_id=user.id,
+            confirm_lockout_test=False,
+            cancel_event=asyncio.Event(),
+            progress=progress,
+        )
+
+
+async def test_config_baseline_retries_get_after_timeout(
+    db: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    user = await create_user(db, email="http-retry@example.test")
+    assessment = await create_assessment(db, user=user, authorized=True)
+    await add_scope(db, assessment, ScopeKind.HOST, "127.0.0.1")
+    scan = await _scan(db, assessment)
+    calls = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise httpx.ReadTimeout("read timed out")
+        return httpx.Response(200, text="hello", headers=_root_headers())
+
+    runner = service.HttpCheckRunner(
+        get_settings(), session_factory, transport=httpx.MockTransport(handler)
+    )
+
+    async def progress(_value: int) -> None:
+        return None
+
+    result = await runner.run(
+        scan=scan,
+        assessment=assessment,
+        rules=await _rules(db, assessment.id),
+        user_id=user.id,
+        confirm_lockout_test=False,
+        cancel_event=asyncio.Event(),
+        progress=progress,
+    )
+    assert calls == 4
+    assert any("retrying GET /" in note for note in result.document["notes"])
+    assert result.document["profile"] == "config_baseline"
 
 
 async def test_redirect_out_of_scope_is_blocked(

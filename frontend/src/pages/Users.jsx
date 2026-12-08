@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
-import api from '../services/api'
 import Spinner from '../components/common/Spinner'
 import { getErrorMessage } from '../utils/errors'
+import { penpalApi } from '../services/penpalApi'
 
 const ROLES = ['assessor', 'admin']
 
@@ -19,7 +19,7 @@ function AddUserModal({ onClose, onCreated }) {
     setError('')
     setSubmitting(true)
     try {
-      const { data } = await api.post('/users/', form)
+      const { data } = await penpalApi.createUser(form)
       onCreated(data)
     } catch (err) {
       setError(getErrorMessage(err))
@@ -74,7 +74,7 @@ function EditRoleModal({ user, onClose, onSaved }) {
   const save = async () => {
     setSubmitting(true)
     try {
-      const { data } = await api.patch(`/users/${user.id}`, { role })
+      const { data } = await penpalApi.updateUser(user.id, { role })
       onSaved(data)
     } catch (e) {
       alert(getErrorMessage(e))
@@ -110,15 +110,15 @@ export default function Users() {
   const [editUser, setEditUser] = useState(null)
 
   useEffect(() => {
-    api.get('/users/')
-      .then((r) => setUsers(r.data?.items ?? r.data ?? []))
+    penpalApi.users()
+      .then((r) => setUsers(r.data?.items ?? []))
       .catch((e) => setError(getErrorMessage(e)))
       .finally(() => setLoading(false))
   }, [])
 
   const toggleActive = async (user) => {
     try {
-      const { data } = await api.patch(`/users/${user.id}`, { is_active: !user.is_active })
+      const { data } = await penpalApi.updateUser(user.id, { is_active: !user.is_active })
       setUsers((prev) => prev.map((u) => (u.id === data.id ? data : u)))
     } catch (e) { alert(getErrorMessage(e)) }
   }
@@ -127,7 +127,7 @@ export default function Users() {
     const newPw = prompt(`Enter new password for ${user.full_name}:`)
     if (!newPw) return
     try {
-      await api.patch(`/users/${user.id}`, { password: newPw })
+      await penpalApi.updateUser(user.id, { password: newPw })
       alert('Password reset successfully.')
     } catch (e) { alert(getErrorMessage(e)) }
   }

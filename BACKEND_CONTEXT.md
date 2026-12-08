@@ -125,8 +125,10 @@ Every error uses:
 }
 ```
 
-`details` may contain `{"reasons": [...]}`, validation issue list, retry seconds or
-other context. Never parse `message`; branch on `code` and HTTP status.
+`details` may contain `{"reasons": [...]}`, scope diagnostics (`tool`, `target`,
+`diagnostics`, `guidance`, `expected_scope`, `target_format`), validation issue
+list, retry seconds or other context. Never parse `message`; branch on `code` and
+HTTP status.
 
 Validation errors return `422`:
 
@@ -835,6 +837,10 @@ interface ScopeCheckResponse {
   matched_rules: string[];
   zap_context_include: string[];
   zap_context_exclude: string[];
+  diagnostics: { code: string; reason: string; fix: string }[];
+  guidance: string[];
+  expected_scope: string[];
+  target_format: string | null;
 }
 ```
 

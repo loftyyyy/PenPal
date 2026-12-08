@@ -9,7 +9,18 @@ export function getErrorMessage(error, fallback = 'Something went wrong. Try aga
 
   const { status, data } = error.response
 
-  if (data?.error?.message) return data.error.message
+  if (data?.error?.message) {
+    const details = data.error.details
+    const parts = [data.error.message]
+    if (Array.isArray(details?.guidance)) {
+      parts.push(...details.guidance.filter(Boolean))
+    }
+    if (Array.isArray(details?.expected_scope) && details.expected_scope.length > 0) {
+      parts.push(`Expected scope: ${details.expected_scope.join(' or ')}`)
+    }
+    if (details?.target_format) parts.push(details.target_format)
+    return parts.join('\n')
+  }
   if (Array.isArray(data?.detail)) {
     return data.detail
       .map((d) => `${(d.loc || []).slice(1).join('.') || 'input'}: ${d.msg}`)

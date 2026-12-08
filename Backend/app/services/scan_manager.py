@@ -42,7 +42,7 @@ from app.services.finding_normalizer import (
     parse_whatweb_document,
     parse_zap_document,
 )
-from app.services.http_checks import HttpCheckRunner
+from app.services.http_checks import HttpCheckError, HttpCheckRunner
 from app.services.nmap_parser import NmapParseError, NmapResult, parse_nmap_xml
 from app.services.nmap_runner import (
     NmapRunError,
@@ -477,6 +477,8 @@ class ScanManager:
         except ZapError as exc:
             await self._finish_failed(scan_id, str(exc))
         except ExternalToolError as exc:
+            await self._finish_failed(scan_id, str(exc))
+        except HttpCheckError as exc:
             await self._finish_failed(scan_id, str(exc))
         except asyncio.CancelledError:
             await self._finish_cancelled(scan_id)

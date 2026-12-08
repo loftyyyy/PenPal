@@ -8,7 +8,10 @@ const CRUMBS = [
   { match: (p) => /^\/assessments\/[^/]+$/.test(p), crumbs: ['Assessment'] },
   { match: (p) => p.startsWith('/findings/'), crumbs: ['Findings'] },
   { match: (p) => p.startsWith('/findings'), crumbs: ['Findings'] },
+  { match: (p) => p.startsWith('/recon'), crumbs: ['Recon'] },
+  { match: (p) => p.startsWith('/ai'), crumbs: ['AI & summary'] },
   { match: (p) => p.startsWith('/reports'), crumbs: ['Reports'] },
+  { match: (p) => p.startsWith('/audit'), crumbs: ['Audit'] },
   { match: (p) => p.startsWith('/users'), crumbs: ['Users'] },
 ]
 

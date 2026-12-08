@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { RadialBarChart, RadialBar, PolarAngleAxis } from 'recharts'
-import api from '../services/api'
 import Spinner from '../components/common/Spinner'
 import { getErrorMessage } from '../utils/errors'
+import { useAssessments } from '../context/AssessmentContext'
+import { penpalApi } from '../services/penpalApi'
 
 const SEV_BAR_COLOR = {
   critical: 'var(--color-severity-critical)',
@@ -69,27 +70,45 @@ function AiDonut({ pct }) {
 }
 
 export default function Dashboard() {
+  const { assessmentId, selectedAssessment, loading: assessmentsLoading } = useAssessments()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    api.get('/dashboard/')
+    if (!assessmentId) {
+      setData(null)
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setError('')
+    penpalApi.dashboard(assessmentId)
       .then((r) => setData(r.data))
       .catch((e) => setError(getErrorMessage(e)))
       .finally(() => setLoading(false))
-  }, [])
+  }, [assessmentId])
 
+  if (assessmentsLoading) return <Spinner className="mt-16" />
+  if (!assessmentId) {
+    return (
+      <div className="ui-page ui-panel text-center text-text-secondary">
+        <p>No assessment selected.</p>
+        <Link to="/assessments" className="ui-button mt-3" data-variant="primary">Create or choose an assessment</Link>
+      </div>
+    )
+  }
   if (loading) return <Spinner className="mt-16" />
   if (error) return <div className="ui-page ui-panel text-center text-text-secondary">{error}</div>
+  if (!data) return null
 
-  const counts = data?.severity_counts || {}
-  const total = data?.total_findings ?? 0
-  const verif = data?.verification_status || {}
-  const scans = data?.recent_scans || []
-  const topFindings = data?.top_confirmed_findings || []
-  const aiPct = data?.ai_coverage_pct ?? 0
-  const assessment = data?.assessment
+  const counts = data.severity_confirmed || {}
+  const total = data.total_findings ?? 0
+  const verif = data.status_counts || {}
+  const scans = data.scan_history || []
+  const topFindings = data.top_confirmed_findings || []
+  const aiPct = data.ai_coverage?.coverage_percent ?? 0
+  const assessment = selectedAssessment ?? { id: assessmentId }
   const maxSev = Math.max(...Object.values(counts), 1)
   const maxVerif = Math.max(...Object.values(verif), 1)
 
@@ -101,7 +120,7 @@ export default function Dashboard() {
           <p className="ui-caption mb-0.5">
             Dashboard
             {assessment && (
-              <> / <Link to={`/assessments/${assessment.id}`} className="text-primary hover:underline">Assessment</Link></>
+              <> / <Link to={`/assessments/${assessment.id}`} className="text-primary hover:underline">{assessment.name}</Link></>
             )}
           </p>
           <h1>{assessment?.name ?? 'Dashboard'}</h1>
@@ -153,7 +172,7 @@ export default function Dashboard() {
         <div className="ui-panel flex flex-col items-center justify-center">
           <p className="ui-section-heading mb-2">AI Coverage</p>
           <AiDonut pct={aiPct} />
-          <p className="ui-caption mt-2">{data?.ai_analyzed ?? 0} of {total} analyzed</p>
+          <p className="ui-caption mt-2">{data.ai_coverage?.analyzed ?? 0} of {total} analyzed</p>
         </div>
       </div>
 
@@ -172,7 +191,7 @@ export default function Dashboard() {
                     <span className="text-text-secondary">{scan.profile}</span>
                   </div>
                   <span className="text-[11px] font-medium" style={{ color: SCAN_STATUS_COLOR[scan.status] ?? 'var(--color-text-secondary)' }}>
-                    {scan.status}{scan.duration && ` · ${scan.duration}`}{scan.progress != null && scan.status === 'Running' && ` · ${scan.progress}%`}
+                    {scan.status}{scan.duration_seconds != null && ` · ${scan.duration_seconds}s`}
                   </span>
                 </div>
               ))}
@@ -189,7 +208,7 @@ export default function Dashboard() {
               {topFindings.map((f, i) => (
                 <div key={i} className="flex items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: SEV_DOT_COLOR[f.severity] ?? 'var(--color-text-muted)' }} />
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: SEV_DOT_COLOR[f.final_severity] ?? 'var(--color-text-muted)' }} />
                     <Link to={`/findings/${f.id}`} className="truncate text-text-primary hover:text-primary hover:underline">{f.title}</Link>
                   </div>
                   <span className="shrink-0 text-text-muted">{f.category}</span>
@@ -201,7 +220,7 @@ export default function Dashboard() {
       </div>
 
       <p className="ui-caption">
-        Sample data for design only · Last updated {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+        Last updated {data.last_updated_at ? new Date(data.last_updated_at).toLocaleString() : '—'}
       </p>
     </div>
   )

@@ -9,7 +9,7 @@ from app.core.config import Settings
 from app.db.enums import ZapProfile
 from app.services.nmap_runner import ScanCancelled, ScanTimeout
 from app.services.zap_client import ZapError
-from app.services.zap_runner import ZapScanRunner
+from app.services.zap_runner import STATIC_ASSET_EXCLUDES, ZapScanRunner
 from tests.fakes import ZAP_MESSAGE_FIXTURE, load_zap_alerts
 
 
@@ -151,6 +151,9 @@ async def test_baseline_scan_builds_context_and_exports_alerts() -> None:
     assert names[:4] == ["version", "new_session", "new_context", "include"]
     assert ("include", ("penpal-scan-42", r"http://127\.0\.0\.1:3000/.*")) in client.calls
     assert ("exclude", ("penpal-scan-42", r".*/logout")) in client.calls
+    assert not set(STATIC_ASSET_EXCLUDES).intersection(
+        args[1] for name, args in client.calls if name == "exclude"
+    )
     assert ("spider_scan", ("http://127.0.0.1:3000/", "penpal-scan-42")) in client.calls
     assert "active_scan" not in names
     assert "configure_active_scan" not in names
@@ -187,7 +190,7 @@ async def test_active_limited_configures_before_active_scan() -> None:
     async def report(_value: int) -> None:
         return None
 
-    await runner.run(
+    result = await runner.run(
         scan=FakeScan(ZapProfile.ACTIVE_LIMITED.value),
         context_include=["http://127.0.0.1:3000/.*"],
         context_exclude=[],
@@ -200,6 +203,12 @@ async def test_active_limited_configures_before_active_scan() -> None:
     assert names.index("configure_active_scan") < names.index("active_scan")
     assert ("active_scan", ("http://127.0.0.1:3000/", "7")) in client.calls
     assert names.count("active_status") == 3
+    exclude_args = {
+        args[1] for name, args in client.calls if name == "exclude"
+    }
+    assert set(STATIC_ASSET_EXCLUDES) <= exclude_args
+    document = json.loads(result.data)
+    assert set(STATIC_ASSET_EXCLUDES) <= set(document["context"]["exclude"])
 
 
 async def test_cancel_stops_running_spider_and_cleans_up() -> None:

@@ -127,4 +127,4 @@ async def check_scope(
         user,
         context="dry_run",
     )
-    return ScopeCheckResponse(**decision.summary())
+    return ScopeCheckResponse(**decision.summary(ScanTool(payload.tool)))

@@ -133,8 +133,15 @@ async def test_scan_refused_when_authorization_missing(
         json=_scan_payload(),
     )
     assert response.status_code == 403
-    assert response.json()["error"]["code"] == "scope_violation"
-    assert "authorization" in response.json()["error"]["details"]["reasons"][0]
+    body = response.json()["error"]
+    assert body["code"] == "scope_violation"
+    assert "authorization" in body["details"]["reasons"][0]
+    assert body["details"]["tool"] == "nmap"
+    assert body["details"]["target"] == "127.0.0.1"
+    assert body["details"]["diagnostics"][0]["code"] == "authorization_unconfirmed"
+    assert body["details"]["guidance"]
+    assert "host (example.com)" in body["details"]["expected_scope"]
+    assert "URL prefix" in body["details"]["target_format"]
     assert nmap_runner.calls == []
 
 
@@ -165,7 +172,27 @@ async def test_scan_refused_out_of_scope_and_default_deny(
     assert default_denied.status_code == 403
     reasons = default_denied.json()["error"]["details"]["reasons"]
     assert any("default deny" in reason for reason in reasons)
+    assert default_denied.json()["error"]["details"]["diagnostics"][0]["code"] == (
+        "no_scope_match"
+    )
     assert nmap_runner.calls == []
+
+    zap = await client.post(
+        f"/api/v1/assessments/{assessment2.id}/scans",
+        headers=headers2,
+        json=_scan_payload(
+            tool="zap",
+            profile="baseline",
+            target="http://127.0.0.1:3000/",
+            ports=[],
+        ),
+    )
+    assert zap.status_code == 403
+    zap_details = zap.json()["error"]["details"]
+    assert zap_details["tool"] == "zap"
+    assert zap_details["diagnostics"][0]["code"] == "no_scope_match"
+    assert "url_prefix (https://example.com/)" in zap_details["expected_scope"]
+    assert "absolute http(s) URL" in zap_details["target_format"]
 
 
 async def test_invalid_scan_requests_return_422(

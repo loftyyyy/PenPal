@@ -46,8 +46,8 @@ class ConflictError(AppError):
 
 
 class ScopeViolationError(AppError):
-    def __init__(self, message: str, reasons: list[str]) -> None:
-        super().__init__(403, "scope_violation", message, {"reasons": reasons})
+    def __init__(self, message: str, details: Any = None) -> None:
+        super().__init__(403, "scope_violation", message, details)
 
 
 def _error_body(code: str, message: str, details: Any = None) -> dict[str, Any]:

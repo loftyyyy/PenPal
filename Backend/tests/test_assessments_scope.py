@@ -169,6 +169,9 @@ async def test_scope_check_endpoint(client: AsyncClient, db: AsyncSession) -> No
     assert denied.status_code == 200
     assert denied.json()["allowed"] is False
     assert "authorization" in denied.json()["reasons"][0]
+    assert denied.json()["diagnostics"][0]["code"] == "authorization_unconfirmed"
+    assert denied.json()["guidance"]
+    assert denied.json()["expected_scope"]
 
     await client.post(
         f"/api/v1/assessments/{assessment.id}/confirm-authorization",
