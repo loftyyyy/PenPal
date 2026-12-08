@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -126,5 +126,78 @@ describe('assessment detail', () => {
         'Expected scope: host (example.com) or url_prefix (https://example.com/)',
       ),
     ).toBeInTheDocument()
+  })
+
+  it('opens a styled scope-guard modal with backend diagnostics when launching a scan is rejected', async () => {
+    const user = userEvent.setup()
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const confirmed = { ...assessment, authorization_confirmed: true }
+    penpalApi.getAssessment.mockResolvedValue({ data: confirmed })
+    penpalApi.createScan.mockRejectedValue({
+      response: {
+        status: 403,
+        data: {
+          error: {
+            code: 'scope_violation',
+            message: 'target does not match any in-scope rule (default deny)',
+            details: {
+              tool: 'nmap',
+              target: 'http://target:3000',
+              reasons: ['target does not match any in-scope rule (default deny)'],
+              diagnostics: [
+                {
+                  code: 'no_scope_match',
+                  reason: 'target does not match any in-scope rule (default deny)',
+                  fix: 'Add an in-scope entry covering the scan target. Nmap expects a hostname or IP address. A URL prefix scope entry does not authorize Nmap.',
+                },
+              ],
+              guidance: [
+                'Add an in-scope entry covering the scan target. Nmap expects a hostname or IP address. A URL prefix scope entry does not authorize Nmap.',
+              ],
+              expected_scope: ['host (example.com)', 'ip (10.0.0.5)', 'cidr (10.0.0.0/24)'],
+              target_format: 'Nmap expects a hostname or IP address. A URL prefix scope entry does not authorize Nmap.',
+            },
+          },
+        },
+      },
+    })
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Nmap quick' }))
+
+    expect(alertSpy).not.toHaveBeenCalled()
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Scan target rejected by the scope guard')).toBeInTheDocument()
+    expect(within(dialog).getByText('no_scope_match')).toBeInTheDocument()
+    expect(within(dialog).getByText('http://target:3000')).toBeInTheDocument()
+    expect(within(dialog).getByText('host (example.com)')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        'Nmap expects a hostname or IP address. A URL prefix scope entry does not authorize Nmap.',
+      ),
+    ).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Adjust scope' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByPlaceholderText('target')).toHaveFocus()
+    alertSpy.mockRestore()
+  })
+
+  it('uses a styled confirmation modal to remove a scope rule', async () => {
+    const user = userEvent.setup()
+    penpalApi.scope.mockResolvedValue({
+      data: [{ id: 12, kind: 'host', value: 'target', in_scope: true }],
+    })
+    penpalApi.deleteScope.mockResolvedValue({})
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Remove' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Remove scope rule')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }))
+
+    expect(penpalApi.deleteScope).toHaveBeenCalledWith('7', 12)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

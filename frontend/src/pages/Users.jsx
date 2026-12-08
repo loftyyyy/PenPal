@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, UserCog, UserPlus } from 'lucide-react'
+import Modal from '../components/common/Modal'
 import Spinner from '../components/common/Spinner'
 import { getErrorMessage } from '../utils/errors'
 import { penpalApi } from '../services/penpalApi'
@@ -29,76 +30,93 @@ function AddUserModal({ onClose, onCreated }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/70" onClick={onClose} aria-hidden="true" />
-      <div className="ui-panel relative z-10 w-full max-w-md">
-        <h2 className="mb-4 text-[14px] font-semibold text-text-primary">Add user</h2>
-        {error && (
-          <p className="ui-alert ui-alert--danger mb-3">
-            {error}
-          </p>
-        )}
-        <form onSubmit={handleSubmit} className="space-y-3">
-          {[
-            { key: 'full_name', label: 'Full name', placeholder: 'Jane Smith', type: 'text' },
-            { key: 'email', label: 'Email', placeholder: 'jane@example.com', type: 'email' },
-            { key: 'password', label: 'Password', placeholder: 'Minimum 12 characters', type: 'password' },
-          ].map(({ key, label, placeholder, type }) => (
-            <div key={key}>
-              <label className="mb-1 block uppercase tracking-wide">{label}</label>
-              <input required type={type} placeholder={placeholder} value={form[key]} onChange={set(key)} className={inputCls} />
-            </div>
-          ))}
-          <div>
-            <label className="mb-1 block uppercase tracking-wide">Role</label>
-            <select value={form.role} onChange={set('role')} className={inputCls}>
-              {ROLES.map((r) => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
-            </select>
+    <Modal
+      open
+      onClose={onClose}
+      size="md"
+      icon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
+      eyebrow={<span className="ui-badge ui-badge--info">User management</span>}
+      title="Add user"
+      footer={(
+        <>
+          <button type="button" onClick={onClose} data-variant="outline">Cancel</button>
+          <button type="submit" form="add-user-form" disabled={submitting} data-variant="primary">
+            {submitting ? 'Adding…' : 'Add user'}
+          </button>
+        </>
+      )}
+    >
+      {error && (
+        <p className="ui-alert ui-alert--danger mb-3">
+          {error}
+        </p>
+      )}
+      <form id="add-user-form" onSubmit={handleSubmit} className="space-y-3">
+        {[
+          { key: 'full_name', label: 'Full name', placeholder: 'Jane Smith', type: 'text' },
+          { key: 'email', label: 'Email', placeholder: 'jane@example.com', type: 'email' },
+          { key: 'password', label: 'Password', placeholder: 'Minimum 12 characters', type: 'password' },
+        ].map(({ key, label, placeholder, type }) => (
+          <div key={key}>
+            <label className="mb-1 block uppercase tracking-wide">{label}</label>
+            <input required type={type} placeholder={placeholder} value={form[key]} onChange={set(key)} className={inputCls} />
           </div>
-          <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={onClose} data-variant="outline">Cancel</button>
-            <button type="submit" disabled={submitting} data-variant="primary">
-              {submitting ? 'Adding…' : 'Add user'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        ))}
+        <div>
+          <label className="mb-1 block uppercase tracking-wide">Role</label>
+          <select value={form.role} onChange={set('role')} className={inputCls}>
+            {ROLES.map((r) => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
+          </select>
+        </div>
+      </form>
+    </Modal>
   )
 }
 
 function EditRoleModal({ user, onClose, onSaved }) {
   const [role, setRole] = useState(user.role)
   const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
 
   const save = async () => {
+    setError('')
     setSubmitting(true)
     try {
       const { data } = await penpalApi.updateUser(user.id, { role })
       onSaved(data)
     } catch (e) {
-      alert(getErrorMessage(e))
+      setError(getErrorMessage(e))
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/70" onClick={onClose} aria-hidden="true" />
-      <div className="ui-panel relative z-10 w-full max-w-xs">
-        <h2 className="mb-3 text-[13px] font-semibold text-text-primary">Edit role — {user.full_name}</h2>
-        <select value={role} onChange={(e) => setRole(e.target.value)} className={`${inputCls} mb-4`}>
-          {ROLES.map((r) => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
-        </select>
-        <div className="flex justify-end gap-2">
-          <button onClick={onClose} data-variant="outline">Cancel</button>
-          <button onClick={save} disabled={submitting} data-variant="primary">
+    <Modal
+      open
+      onClose={onClose}
+      size="sm"
+      icon={<UserCog className="h-4 w-4" aria-hidden="true" />}
+      eyebrow={<span className="ui-badge ui-badge--neutral">Role</span>}
+      title={`Edit role — ${user.full_name}`}
+      footer={(
+        <>
+          <button type="button" onClick={onClose} data-variant="outline">Cancel</button>
+          <button type="button" onClick={save} disabled={submitting} data-variant="primary">
             {submitting ? 'Saving…' : 'Save'}
           </button>
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+    >
+      {error && (
+        <p className="ui-alert ui-alert--danger mb-3">
+          {error}
+        </p>
+      )}
+      <select value={role} onChange={(e) => setRole(e.target.value)} className={inputCls}>
+        {ROLES.map((r) => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
+      </select>
+    </Modal>
   )
 }
 

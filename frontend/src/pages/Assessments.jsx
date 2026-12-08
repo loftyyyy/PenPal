@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Search, ChevronDown } from 'lucide-react'
+import { Plus, Search, ChevronDown, ShieldPlus } from 'lucide-react'
+import Modal from '../components/common/Modal'
 import Spinner from '../components/common/Spinner'
 import { getErrorMessage } from '../utils/errors'
 import { labelize } from '../utils/findings'
@@ -64,62 +65,69 @@ function NewAssessmentModal({ onClose, onCreated }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/70" onClick={onClose} aria-hidden="true" />
-      <div className="ui-panel relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto">
-        <h2 className="mb-4 text-[14px] font-semibold text-text-primary">New assessment</h2>
-        {error && <p className="ui-alert ui-alert--danger mb-3">{error}</p>}
-        <form onSubmit={handleSubmit} className="space-y-3">
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      icon={<ShieldPlus className="h-4 w-4" aria-hidden="true" />}
+      eyebrow={<span className="ui-badge ui-badge--info">Assessment setup</span>}
+      title="New assessment"
+      footer={(
+        <>
+          <button type="button" onClick={onClose} data-variant="outline">Cancel</button>
+          <button type="submit" form="new-assessment-form" disabled={submitting} data-variant="primary">
+            {submitting ? 'Creating…' : 'Create'}
+          </button>
+        </>
+      )}
+    >
+      {error && <p className="ui-alert ui-alert--danger mb-3">{error}</p>}
+      <form id="new-assessment-form" onSubmit={handleSubmit} className="space-y-3">
+        <label className="block">
+          <span className="mb-1 block uppercase tracking-wide">Name *</span>
+          <input required maxLength={200} placeholder="LSRS Final Assessment" value={form.name} onChange={set('name')} className="w-full" />
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block uppercase tracking-wide">Name *</span>
-            <input required maxLength={200} placeholder="LSRS Final Assessment" value={form.name} onChange={set('name')} className="w-full" />
-          </label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className="mb-1 block uppercase tracking-wide">Target name *</span>
-              <input required maxLength={200} placeholder="Love & Styles Rental System" value={form.target_name} onChange={set('target_name')} className="w-full" />
-            </label>
-            <label className="block">
-              <span className="mb-1 block uppercase tracking-wide">Owner / authorizer *</span>
-              <input required maxLength={200} placeholder="LSRS owners" value={form.owner_name} onChange={set('owner_name')} className="w-full" />
-            </label>
-          </div>
-          <label className="block">
-            <span className="mb-1 block uppercase tracking-wide">Target base URL</span>
-            <input type="url" maxLength={2048} placeholder="http://target:3000" value={form.target_base_url} onChange={set('target_base_url')} className="w-full" />
+            <span className="mb-1 block uppercase tracking-wide">Target name *</span>
+            <input required maxLength={200} placeholder="Love & Styles Rental System" value={form.target_name} onChange={set('target_name')} className="w-full" />
           </label>
           <label className="block">
-            <span className="mb-1 block uppercase tracking-wide">Authorization reference *</span>
-            <input required maxLength={5000} placeholder="signed-authorization-letter.pdf" value={form.authorization_reference} onChange={set('authorization_reference')} className="w-full" />
+            <span className="mb-1 block uppercase tracking-wide">Owner / authorizer *</span>
+            <input required maxLength={200} placeholder="LSRS owners" value={form.owner_name} onChange={set('owner_name')} className="w-full" />
           </label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className="mb-1 block uppercase tracking-wide">Hosting environment</span>
-              <input maxLength={200} placeholder="Docker / local" value={form.hosting_environment} onChange={set('hosting_environment')} className="w-full" />
-            </label>
-            <label className="block">
-              <span className="mb-1 block uppercase tracking-wide">Description</span>
-              <input maxLength={5000} placeholder="Short description" value={form.description} onChange={set('description')} className="w-full" />
-            </label>
+        </div>
+        <label className="block">
+          <span className="mb-1 block uppercase tracking-wide">Target base URL</span>
+          <input type="url" maxLength={2048} placeholder="http://target:3000" value={form.target_base_url} onChange={set('target_base_url')} className="w-full" />
+        </label>
+        <label className="block">
+          <span className="mb-1 block uppercase tracking-wide">Authorization reference *</span>
+          <input required maxLength={5000} placeholder="signed-authorization-letter.pdf" value={form.authorization_reference} onChange={set('authorization_reference')} className="w-full" />
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1 block uppercase tracking-wide">Hosting environment</span>
+            <input maxLength={200} placeholder="Docker / local" value={form.hosting_environment} onChange={set('hosting_environment')} className="w-full" />
+          </label>
+          <label className="block">
+            <span className="mb-1 block uppercase tracking-wide">Description</span>
+            <input maxLength={5000} placeholder="Short description" value={form.description} onChange={set('description')} className="w-full" />
+          </label>
+        </div>
+        <fieldset>
+          <legend className="mb-1 block uppercase tracking-wide">Categories</legend>
+          <div className="flex flex-wrap gap-x-3 gap-y-1">
+            {CATEGORIES.map((category) => (
+              <label key={category} className="inline-flex items-center gap-1.5">
+                <input type="checkbox" checked={categories.includes(category)} onChange={() => toggleCategory(category)} />
+                <span className="text-text-secondary">{labelize(category)}</span>
+              </label>
+            ))}
           </div>
-          <fieldset>
-            <legend className="mb-1 block uppercase tracking-wide">Categories</legend>
-            <div className="flex flex-wrap gap-x-3 gap-y-1">
-              {CATEGORIES.map((category) => (
-                <label key={category} className="inline-flex items-center gap-1.5">
-                  <input type="checkbox" checked={categories.includes(category)} onChange={() => toggleCategory(category)} />
-                  <span className="text-text-secondary">{labelize(category)}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={onClose} data-variant="outline">Cancel</button>
-            <button type="submit" disabled={submitting} data-variant="primary">{submitting ? 'Creating…' : 'Create'}</button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </fieldset>
+      </form>
+    </Modal>
   )
 }
 
