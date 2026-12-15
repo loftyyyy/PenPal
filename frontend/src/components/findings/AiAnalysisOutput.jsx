@@ -17,7 +17,7 @@ function TextBlock({ title, value }) {
   if (!text) return null
   return (
     <div>
-      <p className="ui-caption">{title}</p>
+      <p className="mb-0.5 text-[12px] font-medium text-text-muted">{title}</p>
       <p className="whitespace-pre-wrap text-text-secondary">{text}</p>
     </div>
   )
@@ -27,7 +27,7 @@ function ListBlock({ title, items }) {
   if (!Array.isArray(items) || items.length === 0) return null
   return (
     <div>
-      <p className="ui-caption">{title}</p>
+      <p className="mb-0.5 text-[12px] font-medium text-text-muted">{title}</p>
       <ul className="list-disc space-y-1 pl-5 text-text-secondary">
         {items.map((item, index) => (
           <li key={index}>{humanText(item)}</li>
@@ -37,7 +37,20 @@ function ListBlock({ title, items }) {
   )
 }
 
-function InterpretView({ output }) {
+/* In compact mode, secondary blocks fold under "More detail". */
+function More({ compact, children }) {
+  const hasContent = Array.isArray(children) ? children.some(Boolean) : Boolean(children)
+  if (!compact) return children
+  if (!hasContent) return null
+  return (
+    <details className="ui-disclosure">
+      <summary>More detail</summary>
+      <div className="mt-3 space-y-3">{children}</div>
+    </details>
+  )
+}
+
+function InterpretView({ output, compact }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -55,26 +68,30 @@ function InterpretView({ output }) {
         {output.owasp_category && <span className="ui-badge ui-badge--neutral">{output.owasp_category}</span>}
       </div>
       <TextBlock title="Plain language" value={output.plain_language_explanation} />
-      <TextBlock title="Why it matters" value={output.why_it_matters} />
-      <TextBlock title="Severity rationale" value={output.severity_rationale} />
-      <ListBlock title="Verification hints" items={output.verification_hints} />
+      <More compact={compact}>
+        <TextBlock title="Why it matters" value={output.why_it_matters} />
+        <TextBlock title="Severity rationale" value={output.severity_rationale} />
+        <ListBlock title="Verification hints" items={output.verification_hints} />
+      </More>
     </div>
   )
 }
 
-function RemediateView({ output }) {
+function RemediateView({ output, compact }) {
   return (
     <div className="space-y-3">
       {output.effort && <span className="ui-badge ui-badge--neutral">{labelize(output.effort)} effort</span>}
       <TextBlock title="Summary" value={output.summary} />
-      <ListBlock title="Steps" items={output.steps} />
-      {textField(output, 'code_or_config_example') && (
-        <div>
-          <p className="ui-caption">Code or config example</p>
-          <pre className="ui-code max-h-64 overflow-auto whitespace-pre-wrap break-all">{output.code_or_config_example}</pre>
-        </div>
-      )}
-      <ListBlock title="References (unverified)" items={output.references} />
+      <More compact={compact}>
+        <ListBlock title="Steps" items={output.steps} />
+        {textField(output, 'code_or_config_example') && (
+          <div>
+            <p className="ui-caption">Code or config example</p>
+            <pre className="ui-code max-h-64 overflow-auto whitespace-pre-wrap break-all">{output.code_or_config_example}</pre>
+          </div>
+        )}
+        <ListBlock title="References (unverified)" items={output.references} />
+      </More>
     </div>
   )
 }
@@ -88,6 +105,8 @@ function SummaryView({ output }) {
     </div>
   )
 }
+
+const FUNCTION_LABEL = { interpret: 'Explanation', remediate: 'Fix suggestion', summary: 'Summary' }
 
 const VIEWS = {
   interpret: InterpretView,
@@ -109,6 +128,7 @@ export default function AiAnalysisOutput({
   view: controlledView,
   onViewChange,
   showViewToggle = true,
+  compact = false,
 }) {
   const [localView, setLocalView] = useState('human')
   const view = controlledView ?? localView
@@ -119,11 +139,12 @@ export default function AiAnalysisOutput({
 
   return (
     <div className={className}>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="ui-badge ui-badge--info">{labelize(analysis.function)}</span>
-          <span className="ui-caption">{analysis.provider} · {analysis.model}</span>
-          <span className="ui-caption">{analysis.latency_ms ? `${analysis.latency_ms} ms` : ''}</span>
+          <span className="font-medium text-text-primary">{compact ? (FUNCTION_LABEL[analysis.function] ?? labelize(analysis.function)) : labelize(analysis.function)}</span>
+          <span className="ui-caption font-mono">
+            {analysis.provider}/{analysis.model}{analysis.latency_ms ? ` · ${analysis.latency_ms} ms` : ''}
+          </span>
         </div>
         {showViewToggle && (
           <div role="tablist" aria-label="AI output view" className="flex gap-1">
@@ -162,7 +183,7 @@ export default function AiAnalysisOutput({
       ) : !output || typeof output !== 'object' ? (
         <p className="text-text-secondary">No structured output was stored for this analysis.</p>
       ) : View ? (
-        <View output={output} />
+        <View output={output} compact={compact} />
       ) : (
         <div className="space-y-2">
           {Object.entries(output).map(([key, value]) => (

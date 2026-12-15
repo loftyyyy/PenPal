@@ -88,15 +88,15 @@ export default function ScanErrorModal({
           {target && (
             <>
               <dt className="font-semibold text-text-secondary">Target</dt>
-              <dd className="min-w-0 break-all font-mono text-primary">{target}</dd>
+              <dd className="min-w-0 break-all font-mono text-text-primary">{target}</dd>
             </>
           )}
           <dt className="font-semibold text-text-secondary">Scanner</dt>
-          <dd className="min-w-0 break-words text-text-primary">{displayTool}</dd>
+          <dd className="min-w-0 wrap-break-word text-text-primary">{displayTool}</dd>
           {errorCode && (
             <>
               <dt className="font-semibold text-text-secondary">Error</dt>
-              <dd className="break-words font-mono text-text-primary">{errorCode}</dd>
+              <dd className="wrap-break-word font-mono text-text-primary">{errorCode}</dd>
             </>
           )}
         </dl>

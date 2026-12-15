@@ -1,333 +1,211 @@
-
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { ChevronDown, Download, Eye } from 'lucide-react'
+import { useState } from 'react'
+import { Download, ExternalLink, FileText, Info, Loader2, X } from 'lucide-react'
 import Spinner from '../components/common/Spinner'
+import PageHeader from '../components/common/PageHeader'
+import EmptyState, { NoAssessment } from '../components/common/EmptyState'
+import DataTable from '../components/common/DataTable'
+import Pagination from '../components/common/Pagination'
+import usePaged from '../hooks/usePaged'
 import { getErrorMessage } from '../utils/errors'
-import { useAssessments } from '../context/AssessmentContext'
+import { useAssessments } from '../context/assessments'
 import { penpalApi } from '../services/penpalApi'
+import useRequest from '../hooks/useRequest'
+import { labelize } from '../utils/findings'
+
+const STATUS_COLOR = {
+  ready: 'var(--color-success)',
+  failed: 'var(--color-danger)',
+  pending: 'var(--color-warning)',
+  generating: 'var(--color-info)',
+}
+
+const FORMATS = [
+  { value: 'pdf', label: 'PDF' },
+  { value: 'html', label: 'HTML' },
+]
+
+const fmtDate = (value) => (value
+  ? new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  : '—')
+
+const NO_REPORTS = []
 
 export default function Reports() {
-  const {
-    assessmentId,
-    selectedAssessment,
-    loading: assessmentsLoading,
-  } = useAssessments()
-
-  const [reports, setReports] = useState([])
+  const { assessmentId, selectedAssessment, loading: assessmentsLoading } = useAssessments()
   const [format, setFormat] = useState('pdf')
-  const [loading, setLoading] = useState(true)
   const [generating, setGenerating] = useState(false)
-  const [error, setError] = useState('')
+  const [actionError, setActionError] = useState('')
 
-  // Load reports
-  const load = async () => {
-    if (!assessmentId) {
-      setReports([])
-      setLoading(false)
-      return
-    }
+  const { data, loading, error, reload, setData } = useRequest(
+    assessmentId ? `reports:${assessmentId}` : null,
+    () => penpalApi.reports(assessmentId, { page: 1, page_size: 50 }).then((r) => r.data?.items ?? []),
+  )
+  const reports = data ?? NO_REPORTS
 
-    setLoading(true)
-    setError('')
+  const { page, setPage, pageItems, pageSize } = usePaged(reports, 10)
 
-    try {
-      const { data } = await penpalApi.reports(assessmentId, {
-        page: 1,
-        page_size: 50,
-      })
-
-      setReports(data?.items ?? [])
-    } catch (e) {
-      setError(getErrorMessage(e))
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    load()
-  }, [assessmentId]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Generate report
   const generate = async () => {
-    if (!assessmentId) return
-
     setGenerating(true)
-
+    setActionError('')
     try {
       const { data } = await penpalApi.createReport(assessmentId, format)
-      setReports((previous) => [data, ...previous])
+      setData((previous) => [data, ...(previous ?? [])])
     } catch (e) {
-      alert(getErrorMessage(e))
+      setActionError(getErrorMessage(e))
     } finally {
       setGenerating(false)
     }
   }
 
-  // Download report
-  const download = async (report) => {
-    try {
-      const response = await penpalApi.downloadReport(report.id)
-      const url = URL.createObjectURL(response.data)
+  const fetchBlobUrl = async (report) => {
+    const response = await penpalApi.downloadReport(report.id)
+    return URL.createObjectURL(response.data)
+  }
 
+  const download = async (report) => {
+    setActionError('')
+    try {
+      const url = await fetchBlobUrl(report)
       const anchor = document.createElement('a')
       anchor.href = url
       anchor.download = `${selectedAssessment?.name ?? 'assessment'}.${report.format}`
-
       document.body.appendChild(anchor)
       anchor.click()
       anchor.remove()
-
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (e) {
-      alert(getErrorMessage(e))
+      setActionError(getErrorMessage(e))
     }
   }
 
-  // Preview report
   const preview = async (report) => {
+    setActionError('')
     try {
-      const response = await penpalApi.downloadReport(report.id)
-      const url = URL.createObjectURL(response.data)
-
-      const newWindow = window.open(url, '_blank')
-
-      if (!newWindow) {
+      const url = await fetchBlobUrl(report)
+      const win = window.open(url, '_blank')
+      if (!win) {
         URL.revokeObjectURL(url)
-        alert('Please allow pop-ups to preview the report.')
+        setActionError('Your browser blocked the preview window. Allow pop-ups for this site and try again.')
         return
       }
-
-      newWindow.addEventListener('load', () => {
-        URL.revokeObjectURL(url)
-      }, { once: true })
+      win.addEventListener('load', () => URL.revokeObjectURL(url), { once: true })
     } catch (e) {
-      alert(getErrorMessage(e))
+      setActionError(getErrorMessage(e))
     }
   }
 
-  // Format date
-  const fmtDate = (value) => {
-    if (!value) return '—'
-
-    return new Date(value).toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
-
-  // Assessment loading
-  if (assessmentsLoading) {
-    return <Spinner className="mt-16" />
-  }
-
-  // No assessment selected
-  if (!assessmentId) {
-    return (
-      <div className="ui-page ui-panel text-center text-text-secondary">
-        <p>No assessment selected.</p>
-
-        <Link
-          to="/assessments"
-          className="ui-button mt-3"
-          data-variant="primary"
-        >
-          Choose an assessment
-        </Link>
-      </div>
-    )
-  }
+  if (assessmentsLoading) return <Spinner className="mt-16" />
+  if (!assessmentId) return <NoAssessment />
 
   return (
-    <div className="ui-page space-y-4">
+    <div className="ui-page space-y-5">
+      <PageHeader
+        title="Reports"
+        description={selectedAssessment?.name}
+        actions={(
+          <>
+            <div className="ui-segmented" role="radiogroup" aria-label="Report format">
+              {FORMATS.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={format === f.value}
+                  onClick={() => setFormat(f.value)}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <button onClick={generate} disabled={generating} data-variant="primary">
+              {generating && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {generating ? 'Generating…' : 'Generate report'}
+            </button>
+          </>
+        )}
+      />
 
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1>Reports</h1>
-          <p className="ui-caption mt-0.5">
-            {selectedAssessment?.name}
-          </p>
-        </div>
-
-        <button
-          onClick={generate}
-          disabled={generating}
-          data-variant="primary"
-        >
-          {generating ? 'Generating…' : 'Generate report'}
-        </button>
-      </div>
-
-      {/* Report Format Selection */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative">
-          <select
-            value={format}
-            onChange={(event) => setFormat(event.target.value)}
-            className="appearance-none pr-7"
-            aria-label="Report format"
-          >
-            <option value="pdf">PDF</option>
-            <option value="html">HTML</option>
-          </select>
-
-          <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-        </div>
-      </div>
-
-      {/* Report Information */}
-      <p className="text-xs text-accent-cyan">
-        Only confirmed findings are included. Unverified AI suggestions stay out of the main report.
+      <p className="flex items-start gap-2 text-text-muted">
+        <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        Reports include confirmed findings only. Pending items and unreviewed AI suggestions are left out.
       </p>
 
-      {/* Reports Table */}
-      {loading ? (
-        <Spinner className="mt-16" />
-      ) : error ? (
-        <div className="ui-panel text-center text-text-secondary">
-          {error}
+      {actionError && (
+        <div role="alert" className="ui-alert ui-alert--danger flex items-start justify-between gap-3">
+          <span className="text-text-primary">{actionError}</span>
+          <button type="button" data-variant="ghost" className="ui-icon-button -my-1.5 -mr-2" aria-label="Dismiss" onClick={() => setActionError('')}>
+            <X aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {loading ? <Spinner className="mt-16" /> : error ? (
+        <div className="ui-card">
+          <EmptyState title="Couldn’t load reports" action={<button data-variant="outline" onClick={reload}>Try again</button>}>{error}</EmptyState>
+        </div>
+      ) : reports.length === 0 ? (
+        <div className="ui-card">
+          <EmptyState icon={FileText} title="No reports yet">
+            Choose a format and generate the first report for this assessment.
+          </EmptyState>
         </div>
       ) : (
-        <div className="ui-table-container w-full overflow-x-auto">
-          <table
-            className="ui-table w-full table-fixed"
-            style={{
-              width: '100%',
-              tableLayout: 'fixed',
-            }}
-          >
-            {/* Balanced Column Widths */}
-            <colgroup>
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '15%' }} />
-              <col style={{ width: '20%' }} />
-              <col style={{ width: '18%' }} />
-              <col style={{ width: '23%' }} />
-            </colgroup>
-
-            {/* Table Headers */}
-            <thead>
-              <tr>
-                <th style={{ textAlign: 'center' }}>Report</th>
-                <th style={{ textAlign: 'center' }}>Format</th>
-                <th style={{ textAlign: 'center' }}>Status</th>
-                <th style={{ textAlign: 'center' }}>Generated</th>
-                <th style={{ textAlign: 'center' }}>By</th>
-                <th style={{ textAlign: 'center' }}>Action</th>
+        <DataTable footer={<Pagination page={page} pageSize={pageSize} total={reports.length} onPageChange={setPage} />}>
+          <thead>
+            <tr>
+              <th>Report</th>
+              <th>Status</th>
+              <th>Generated</th>
+              <th>By</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pageItems.map((report) => (
+              <tr key={report.id}>
+                <td>
+                  <p className="truncate font-medium text-text-primary">{selectedAssessment?.name ?? 'Assessment'} report</p>
+                  <p className="font-mono text-[12px] text-text-muted">{String(report.format).toUpperCase()} #{report.id}</p>
+                </td>
+                <td>
+                  <span className="ui-dot whitespace-nowrap" style={{ '--dot': STATUS_COLOR[report.status] ?? 'var(--color-text-muted)' }}>
+                    {labelize(report.status)}
+                  </span>
+                  {report.error && <p className="mt-0.5 max-w-xs text-[12px] text-danger">{report.error}</p>}
+                </td>
+                <td className="whitespace-nowrap tabular">{fmtDate(report.created_at)}</td>
+                <td className="whitespace-nowrap">{report.generated_by || '—'}</td>
+                <td>
+                  {!report.has_file ? (
+                    <span className="text-[12px] text-text-muted">Not ready</span>
+                  ) : report.format === 'html' ? (
+                    <button
+                      type="button"
+                      onClick={() => preview(report)}
+                      className="ui-icon-button"
+                      data-variant="ghost"
+                      aria-label={`Open HTML report #${report.id}`}
+                      title="Open in a new tab"
+                    >
+                      <ExternalLink aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => download(report)}
+                      className="ui-icon-button"
+                      data-variant="ghost"
+                      aria-label={`Download PDF report #${report.id}`}
+                      title="Download PDF"
+                    >
+                      <Download aria-hidden="true" />
+                    </button>
+                  )}
+                </td>
               </tr>
-            </thead>
-
-            {/* Table Body */}
-            <tbody>
-              {reports.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="py-10 text-text-secondary"
-                    style={{ textAlign: 'center' }}
-                  >
-                    No reports yet. Generate one above.
-                  </td>
-                </tr>
-              ) : (
-                reports.map((report) => (
-                  <tr key={report.id}>
-
-                    {/* Report ID */}
-                    <td
-                      className="font-semibold text-text-primary"
-                      style={{ textAlign: 'center' }}
-                    >
-                      #{report.id}
-                    </td>
-
-                    {/* Format */}
-                    <td
-                      className="uppercase text-text-secondary"
-                      style={{ textAlign: 'center' }}
-                    >
-                      {report.format}
-                    </td>
-
-                    {/* Status */}
-                    <td style={{ textAlign: 'center' }}>
-                      <div className="flex flex-col items-center justify-center gap-1">
-                        <span
-                          className={`ui-badge ${
-                            report.status === 'ready'
-                              ? 'ui-badge--success'
-                              : report.status === 'failed'
-                                ? 'ui-badge--danger'
-                                : 'ui-badge--warning'
-                          }`}
-                        >
-                          {report.status}
-                        </span>
-
-                        {report.error && (
-                          <p className="text-xs text-danger">
-                            {report.error}
-                          </p>
-                        )}
-                      </div>
-                    </td>
-
-                    {/* Generated Date */}
-                    <td
-                      className="text-text-secondary"
-                      style={{ textAlign: 'center' }}
-                    >
-                      {fmtDate(report.created_at)}
-                    </td>
-
-                    {/* Generated By */}
-                    <td
-                      className="text-text-secondary"
-                      style={{ textAlign: 'center' }}
-                    >
-                      {report.generated_by || '—'}
-                    </td>
-
-                    {/* Actions */}
-                    <td style={{ textAlign: 'center' }}>
-                      <div className="flex items-center justify-center">
-                        {report.has_file ? (
-                          report.format === 'html' ? (
-                            <button
-                              onClick={() => preview(report)}
-                              data-variant="outline"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                              Preview
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => download(report)}
-                              data-variant="outline"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                              Download
-                            </button>
-                          )
-                        ) : (
-                          <span className="text-text-muted">
-                            Not ready
-                          </span>
-                        )}
-                      </div>
-                    </td>
-
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </DataTable>
       )}
     </div>
   )

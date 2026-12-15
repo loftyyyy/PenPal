@@ -1,114 +1,110 @@
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { Loader2 } from 'lucide-react'
-import { useAuth } from '../context/AuthContext'
+import {
+  AlertCircle,
+  ArrowRight,
+  Bot,
+  Clock,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  Mail,
+  ScrollText,
+  ShieldCheck,
+} from 'lucide-react'
+import { useAuth } from '../context/auth'
 import { getErrorMessage } from '../utils/errors'
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
-/* ─────────────────────────────────────────────
-   Decorative SVG curves – upper-right + lower-left
-   Matching the reference: thin cyan strokes, no fill,
-   positioned behind the form content.
-───────────────────────────────────────────── */
-function CurveUpperRight() {
+/* Decorative cyan curves in the upper-right and lower-left corners. */
+function Curves() {
   return (
-    <svg
-      aria-hidden="true"
-      style={{
-        position: 'absolute',
-        top: 0,
-        right: 0,
-        width: '340px',
-        height: '320px',
-        pointerEvents: 'none',
-        zIndex: 0,
-      }}
-      viewBox="0 0 340 320"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      {/* outer arc – sweeps from upper-right corner toward mid-right */}
-      <path
-        d="M340 0 C280 40, 240 100, 300 180 S380 260, 340 320"
-        stroke="#38BDF8"
-        strokeWidth="1.5"
-        strokeOpacity="0.45"
+    <>
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute right-0 top-0 h-80 w-85"
+        viewBox="0 0 340 320"
         fill="none"
-      />
-      {/* inner arc – tighter, slightly lower opacity */}
-      <path
-        d="M340 30 C290 65, 258 118, 310 196 S382 272, 340 320"
-        stroke="#38BDF8"
-        strokeWidth="1"
-        strokeOpacity="0.25"
+      >
+        <path d="M340 0 C280 40, 240 100, 300 180 S380 260, 340 320" stroke="#38BDF8" strokeWidth="1.5" strokeOpacity="0.45" />
+        <path d="M340 30 C290 65, 258 118, 310 196 S382 272, 340 320" stroke="#38BDF8" strokeWidth="1" strokeOpacity="0.25" />
+      </svg>
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 left-0 h-80 w-85"
+        viewBox="0 0 340 320"
         fill="none"
-      />
-    </svg>
+      >
+        <path d="M0 320 C60 280, 100 220, 40 140 S-40 60, 0 0" stroke="#38BDF8" strokeWidth="1.5" strokeOpacity="0.45" />
+        <path d="M0 290 C50 255, 82 202, 30 124 S-42 48, 0 0" stroke="#38BDF8" strokeWidth="1" strokeOpacity="0.25" />
+      </svg>
+    </>
   )
 }
 
-function CurveLowerLeft() {
+function Field({ id, label, icon: Icon, error, trailing, children }) {
   return (
-    <svg
-      aria-hidden="true"
-      style={{
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        width: '340px',
-        height: '320px',
-        pointerEvents: 'none',
-        zIndex: 0,
-      }}
-      viewBox="0 0 340 320"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      {/* mirror of upper-right */}
-      <path
-        d="M0 320 C60 280, 100 220, 40 140 S-40 60, 0 0"
-        stroke="#38BDF8"
-        strokeWidth="1.5"
-        strokeOpacity="0.45"
-        fill="none"
-      />
-      <path
-        d="M0 290 C50 255, 82 202, 30 124 S-42 48, 0 0"
-        stroke="#38BDF8"
-        strokeWidth="1"
-        strokeOpacity="0.25"
-        fill="none"
-      />
-    </svg>
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-badge font-medium text-[#C5D6F2]">
+        {label}
+      </label>
+      <div
+        className={[
+          'group flex h-10 items-center gap-2.5 rounded-xs border bg-[#070E1F]/85 px-3 transition-colors',
+          error
+            ? 'border-danger/70 focus-within:border-danger'
+            : 'border-[#2A3C61] hover:border-[#3A5482] focus-within:border-primary focus-within:shadow-[0_0_0_3px_rgba(56,189,248,0.15)]',
+        ].join(' ')}
+      >
+        <Icon
+          aria-hidden="true"
+          className={`h-4 w-4 shrink-0 ${error ? 'text-danger' : 'text-text-muted group-focus-within:text-primary'}`}
+        />
+        {children}
+        {trailing}
+      </div>
+      {error && (
+        <span id={`${id}-err`} className="flex items-center gap-1 text-badge text-danger">
+          <AlertCircle aria-hidden="true" className="h-3 w-3" />
+          {error}
+        </span>
+      )}
+    </div>
   )
 }
 
-/* ─────────────────────────────────────────────
-   Main login page
-───────────────────────────────────────────── */
+const inputClass =
+  'ui-login-input h-full min-w-0 flex-1 bg-transparent text-[13px] text-text-primary placeholder:text-text-muted'
+
 export default function Login() {
   const { login, status, sessionExpired } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const from = location.state?.from || '/'
 
-  const [email, setEmail]           = useState('')
-  const [password, setPassword]     = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [capsLock, setCapsLock] = useState(false)
   const [fieldErrors, setFieldErrors] = useState({})
-  const [formError, setFormError]   = useState('')
+  const [formError, setFormError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   if (status === 'authenticated') return <Navigate to={from} replace />
 
   const validate = () => {
     const errs = {}
-    if (!email.trim())                   errs.email    = 'Enter your email address.'
-    else if (!EMAIL_RE.test(email.trim())) errs.email  = 'Enter a valid email address.'
-    if (!password)                        errs.password = 'Enter your password.'
+    if (!email.trim()) errs.email = 'Enter your email address.'
+    else if (!EMAIL_RE.test(email.trim())) errs.email = 'Enter a valid email address.'
+    if (!password) errs.password = 'Enter your password.'
     setFieldErrors(errs)
     return Object.keys(errs).length === 0
   }
+
+  const clearFieldError = (name) =>
+    setFieldErrors((prev) => (prev[name] ? { ...prev, [name]: undefined } : prev))
 
   const onSubmit = async (e) => {
     e.preventDefault()
@@ -121,43 +117,19 @@ export default function Login() {
     } catch (err) {
       setPassword('')
       setFormError(
-        err.response?.status === 401
-          ? 'Email or password is incorrect.'
-          : getErrorMessage(err),
+        err.response?.status === 401 ? 'Email or password is incorrect.' : getErrorMessage(err),
       )
     } finally {
       setSubmitting(false)
     }
   }
 
-  /* ── shared input style (rectangular, dark) ── */
-  const inputStyle = (hasError) => ({
-    width: '251px',
-    height: '37px',
-    background: 'rgba(8, 15, 32, 0.85)',
-    border: `1px solid ${hasError ? '#F43F5E' : 'rgba(105, 130, 180, 0.22)'}`,
-    borderRadius: '0px',
-    color: '#E2E8F0',
-    fontSize: '10px',
-    padding: '0 14px',
-    outline: 'none',
-    boxSizing: 'border-box',
-    display: 'block',
-  })
+  const trackCapsLock = (e) => setCapsLock(e.getModifierState?.('CapsLock') ?? false)
 
   return (
-    /* ── full-viewport wrapper with layered gradient background ── */
     <div
+      className="relative flex min-h-full w-full items-center justify-center overflow-hidden px-5 py-12"
       style={{
-        minHeight: '100%',
-        width: '100%',
-        position: 'relative',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        overflow: 'hidden',
-        /* Reference: deep electric blue upper-right, rich dark blue lower-left,
-           near-black in the center/bottom */
         background: `
           radial-gradient(ellipse 55% 55% at 100% 0%,   #1142b8 0%, transparent 60%),
           radial-gradient(ellipse 50% 50% at 0%   100%, #0e3799 0%, transparent 55%),
@@ -166,229 +138,162 @@ export default function Login() {
         `,
       }}
     >
-      {/* decorative curves sit at z=0, behind everything */}
-      <CurveUpperRight />
-      <CurveLowerLeft />
-
-      {/* ── centered login content ── */}
+      {/* faint grid, faded out toward the edges */}
       <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-[0.07]"
         style={{
-          position: 'relative',
-          zIndex: 1,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          width: '100%',
-          maxWidth: '400px',
-          padding: '0 24px',
-          boxSizing: 'border-box',
+          backgroundImage:
+            'linear-gradient(#94A3B8 1px, transparent 1px), linear-gradient(90deg, #94A3B8 1px, transparent 1px)',
+          backgroundSize: '44px 44px',
+          maskImage: 'radial-gradient(ellipse 60% 55% at 50% 45%, black 0%, transparent 75%)',
+          WebkitMaskImage: 'radial-gradient(ellipse 60% 55% at 50% 45%, black 0%, transparent 75%)',
         }}
-      >
-        {/* 1 ── badge */}
-        <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            height: '34px',
-            gap: '6px',
-            padding: '0 12px 0 4px',
-            background: 'rgba(10, 20, 45, 0.80)',
-            border: '1px solid rgba(100, 130, 190, 0.30)',
-            borderRadius: '20px',
-            fontSize: '9px',
-            fontWeight: 500,
-            color: '#D1DCF0',
-            letterSpacing: '0.02em',
-            marginBottom: '20px',
-          }}
-        >
-          <img src="/logo.png" alt="" width="30" height="30" style={{ objectFit: 'contain' }} />
+      />
+      <Curves />
+
+      <main className="relative z-10 flex w-full max-w-105 flex-col items-center">
+        {/* brand badge */}
+        <div className="mb-6 inline-flex h-11 items-center gap-0 rounded-full border border-[#6482BE]/30 bg-[#0A142D]/80 py-0 pl-0.5 pr-4 text-[13px] font-semibold tracking-wide text-[#D1DCF0] backdrop-blur">
+          <img src="/logo.png" alt="" width="52" height="52" className="-my-2 -ml-1 -mr-2 object-contain" />
           penpal
         </div>
 
-        {/* 2 ── headline */}
-        <h1
-          style={{
-            margin: 0,
-            marginBottom: '14px',
-            fontSize: '45px',
-            fontWeight: 700,
-            lineHeight: 1.05,
-            letterSpacing: '-1.5px',
-            color: '#FFFFFF',
-            textAlign: 'center',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          Test with intent.<br />
-          Confirm with a human.
+        <h1 className="mb-3 text-center text-[clamp(30px,7vw,44px)] font-bold leading-[1.05] tracking-[-0.03em] text-white">
+          Test with intent.
+          <br />
+          <span className="bg-linear-to-r from-[#7DD3FC] to-[#A9C8F5] bg-clip-text text-transparent">
+            Confirm with a human.
+          </span>
         </h1>
 
-        {/* 3 ── description */}
-        <p
-          style={{
-            margin: 0,
-            marginBottom: '24px',
-            fontSize: '12px',
-            fontWeight: 400,
-            lineHeight: '16px',
-            color: '#A9C8F5',
-            textAlign: 'center',
-            maxWidth: '340px',
-          }}
-        >
-          Sign in to run scoped scans, review AI suggestions, and<br />
-          report only what you verified.
+        <p className="mb-8 max-w-90 text-center text-[13px] leading-5 text-[#A9C8F5]">
+          Sign in to run scoped scans, review AI suggestions, and report only what you verified.
         </p>
 
-        {/* error alerts */}
-        {sessionExpired && !formError && (
-          <div
-            role="alert"
-            style={{
-              width: '251px',
-              marginBottom: '10px',
-              padding: '8px 12px',
-              background: 'rgba(251,191,36,0.1)',
-              border: '1px solid rgba(251,191,36,0.4)',
-              borderRadius: '0px',
-              fontSize: '10px',
-              color: '#FBBF24',
-              boxSizing: 'border-box',
-            }}
-          >
-            Your session ended. Sign in again to continue.
-          </div>
-        )}
-        {formError && (
-          <div
-            role="alert"
-            style={{
-              width: '251px',
-              marginBottom: '10px',
-              padding: '8px 12px',
-              background: 'rgba(244,63,94,0.1)',
-              border: '1px solid rgba(244,63,94,0.4)',
-              borderRadius: '0px',
-              fontSize: '10px',
-              color: '#F43F5E',
-              boxSizing: 'border-box',
-            }}
-          >
-            {formError}
-          </div>
-        )}
+        {/* form card */}
+        <div className="w-full max-w-90 rounded-md border border-[#2A3C61]/70 bg-[#0A1328]/70 p-6 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.7)] backdrop-blur-md">
+          {sessionExpired && !formError && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2 rounded-xs border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3 py-2.5 text-[12px] leading-4 text-[#FBBF24]"
+            >
+              <Clock aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
+              Your session ended. Sign in again to continue.
+            </div>
+          )}
+          {formError && (
+            <div
+              role="alert"
+              className="mb-4 flex items-start gap-2 rounded-xs border border-danger/40 bg-danger/10 px-3 py-2.5 text-[12px] leading-4 text-danger"
+            >
+              <AlertCircle aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
+              {formError}
+            </div>
+          )}
 
-        {/* 4+5 ── form */}
-        <form
-          onSubmit={onSubmit}
-          noValidate
-          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}
-        >
-          {/* email */}
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <input
-              id="email"
-              type="email"
-              autoComplete="username"
-              autoFocus
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              aria-invalid={!!fieldErrors.email}
-              aria-describedby={fieldErrors.email ? 'email-err' : undefined}
-              placeholder="Email address"
-              style={inputStyle(fieldErrors.email)}
-              onFocus={(e) => { if (!fieldErrors.email) e.target.style.border = '1px solid rgba(105,130,180,0.55)' }}
-              onBlur={(e)  => { if (!fieldErrors.email) e.target.style.border = '1px solid rgba(105,130,180,0.22)' }}
-            />
-            {fieldErrors.email && (
-              <span id="email-err" style={{ marginTop: '3px', fontSize: '9px', color: '#F43F5E', width: '251px' }}>
-                {fieldErrors.email}
-              </span>
-            )}
-          </div>
+          <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+            <Field id="email" label="Email" icon={Mail} error={fieldErrors.email}>
+              <input
+                id="email"
+                type="email"
+                autoComplete="username"
+                autoFocus
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value)
+                  clearFieldError('email')
+                }}
+                aria-invalid={!!fieldErrors.email}
+                aria-describedby={fieldErrors.email ? 'email-err' : undefined}
+                placeholder="you@company.com"
+                className={inputClass}
+                style={{ outline: "none" }}
+              />
+            </Field>
 
-          {/* password */}
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <input
+            <Field
               id="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              aria-invalid={!!fieldErrors.password}
-              aria-describedby={fieldErrors.password ? 'pw-err' : undefined}
-              placeholder="Password"
-              style={inputStyle(fieldErrors.password)}
-              onFocus={(e) => { if (!fieldErrors.password) e.target.style.border = '1px solid rgba(105,130,180,0.55)' }}
-              onBlur={(e)  => { if (!fieldErrors.password) e.target.style.border = '1px solid rgba(105,130,180,0.22)' }}
-            />
-            {fieldErrors.password && (
-              <span id="pw-err" style={{ marginTop: '3px', fontSize: '9px', color: '#F43F5E', width: '251px' }}>
-                {fieldErrors.password}
-              </span>
+              label="Password"
+              icon={Lock}
+              error={fieldErrors.password}
+              trailing={
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  className="-mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] text-text-muted transition-colors hover:bg-white/5 hover:text-text-primary"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              }
+            >
+              <input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value)
+                  clearFieldError('password')
+                }}
+                onKeyDown={trackCapsLock}
+                onKeyUp={trackCapsLock}
+                onBlur={() => setCapsLock(false)}
+                aria-invalid={!!fieldErrors.password}
+                aria-describedby={fieldErrors.password ? 'password-err' : undefined}
+                placeholder="Enter your password"
+                className={inputClass}
+                style={{ outline: "none" }}
+              />
+            </Field>
+
+            {capsLock && (
+              <p className="-mt-2 text-badge text-[#FBBF24]" role="status">
+                Caps Lock is on.
+              </p>
             )}
-          </div>
 
-          {/* 6 ── sign in button */}
-          <button
-            type="submit"
-            disabled={submitting}
-            style={{
-              width: '251px',
-              height: '35px',
-              background: '#E8EDF7',
-              color: '#050914',
-              fontSize: '10px',
-              fontWeight: 600,
-              border: 'none',
-              borderRadius: '0px',
-              cursor: submitting ? 'not-allowed' : 'pointer',
-              opacity: submitting ? 0.7 : 1,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-              transition: 'background 0.15s',
-              boxSizing: 'border-box',
-            }}
-            onMouseEnter={(e) => { if (!submitting) e.currentTarget.style.background = '#D6DCF0' }}
-            onMouseLeave={(e) => { e.currentTarget.style.background = submitting ? '#E8EDF7' : '#E8EDF7' }}
-            onMouseDown={(e)  => { if (!submitting) e.currentTarget.style.background = '#C8CEEA' }}
-            onMouseUp={(e)    => { if (!submitting) e.currentTarget.style.background = '#D6DCF0' }}
-          >
-            {submitting && <Loader2 style={{ width: '12px', height: '12px', animation: 'spin 1s linear infinite' }} aria-hidden="true" />}
-            {submitting ? 'Signing in…' : 'Sign in'}
-          </button>
-        </form>
-
-        {/* 7 ── security footer */}
-        <div
-          style={{
-            marginTop: '25px',
-            fontSize: '9px',
-            color: '#A9C8F5',
-            textAlign: 'center',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            flexWrap: 'wrap',
-            justifyContent: 'center',
-          }}
-        >
-          <span>Scope guard active</span>
-          <span style={{ color: 'rgba(169,200,245,0.4)' }}>·</span>
-          <span>Every action audited</span>
-          <span style={{ color: 'rgba(169,200,245,0.4)' }}>·</span>
-          <span>AI is advisory only</span>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="group mt-1 flex h-10 w-full items-center justify-center gap-2 rounded-xs bg-[#E8EDF7] text-[13px] font-semibold text-[#050914] transition-all hover:bg-white hover:shadow-[0_0_24px_rgba(125,211,252,0.35)] active:bg-[#C8CEEA] disabled:cursor-not-allowed disabled:opacity-70 disabled:hover:shadow-none"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+                  Signing in…
+                </>
+              ) : (
+                <>
+                  Sign in
+                  <ArrowRight
+                    aria-hidden="true"
+                    className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
+                  />
+                </>
+              )}
+            </button>
+          </form>
         </div>
-      </div>
 
-      {/* keyframe for spinner */}
-      <style>{`
-        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-      `}</style>
+        {/* trust strip */}
+        <ul className="mt-7 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-badge text-[#A9C8F5]/85">
+          <li className="flex items-center gap-1.5">
+            <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
+            Scope guard active
+          </li>
+          <li className="flex items-center gap-1.5">
+            <ScrollText aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
+            Every action audited
+          </li>
+          <li className="flex items-center gap-1.5">
+            <Bot aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
+            AI is advisory only
+          </li>
+        </ul>
+      </main>
     </div>
   )
 }

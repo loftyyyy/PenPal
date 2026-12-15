@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../context/AssessmentContext', () => ({
+vi.mock('../context/assessments', () => ({
   useAssessments: vi.fn(() => ({ selectedAssessment: { id: 7, name: 'LSRS' } })),
 }))
 vi.mock('../services/penpalApi', () => ({

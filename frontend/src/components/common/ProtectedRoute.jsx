@@ -1,7 +1,8 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { ShieldOff } from 'lucide-react'
-import { useAuth } from '../../context/AuthContext'
+import { useAuth } from '../../context/auth'
 import Spinner from './Spinner'
+import EmptyState from './EmptyState'
 
 // Wraps every page that needs a logged-in user.
 export function ProtectedRoute() {
@@ -20,12 +21,10 @@ export function AdminRoute() {
   const { isAdmin } = useAuth()
   if (!isAdmin) {
     return (
-      <div className="ui-page ui-panel mx-auto mt-16 max-w-md text-center">
-        <ShieldOff className="mx-auto mb-3 h-8 w-8 text-muted" aria-hidden="true" />
-        <h2 className="text-lg font-semibold">Admin access required</h2>
-        <p className="mt-2 text-sm text-muted">
-          Your account is an assessor account. Ask an administrator if you need user management.
-        </p>
+      <div className="ui-page mx-auto mt-12 max-w-md">
+        <EmptyState icon={ShieldOff} title="Admin access required">
+          Your account is an assessor account. Ask an administrator if you need access to this page.
+        </EmptyState>
       </div>
     )
   }

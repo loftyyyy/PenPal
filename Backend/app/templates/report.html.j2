@@ -2,248 +2,404 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ assessment.name }} — Security assessment report</title>
   <style>
-    @page { size: A4; margin: 20mm 16mm; }
-    body { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 10.5pt; color: #1b1b1b; line-height: 1.45; }
-    h1, h2, h3 { color: #14324a; page-break-after: avoid; }
-    h1 { font-size: 24pt; margin: 0 0 6mm; }
-    h2 { font-size: 15pt; border-bottom: 1px solid #9fb3c4; padding-bottom: 2mm; margin-top: 10mm; }
-    h3 { font-size: 12pt; margin: 6mm 0 2mm; }
-    table { width: 100%; border-collapse: collapse; margin: 3mm 0; }
-    th, td { border: 1px solid #c7d2dc; padding: 2mm; text-align: left; vertical-align: top; }
-    th { background: #eef3f7; }
-    pre { white-space: pre-wrap; word-break: break-word; background: #f6f8fa; border: 1px solid #d8dee4; padding: 2mm; font-size: 8.5pt; }
-    .muted { color: #5d6b78; }
-    .cover { min-height: 220mm; display: flex; flex-direction: column; justify-content: center; }
-    .cover .meta { margin-top: 12mm; }
-    .finding { page-break-inside: avoid; border-top: 2px solid #14324a; padding-top: 3mm; margin-top: 6mm; }
-    .badge { display: inline-block; padding: 0.5mm 2mm; border-radius: 2mm; color: #fff; font-size: 9pt; }
-    .sev-critical { background: #7f1d1d; }
-    .sev-high { background: #b91c1c; }
-    .sev-medium { background: #b45309; }
-    .sev-low { background: #0f766e; }
-    .sev-info { background: #475569; }
-    ul, ol { margin: 2mm 0 2mm 6mm; }
-    footer { margin-top: 8mm; font-size: 8.5pt; color: #5d6b78; }
-    .page-break { page-break-before: always; }
+    /* Plain document styling: black on white, hairlines, sentence case.
+       Colour appears only as a small dot that encodes severity. */
+
+    @page {
+      size: A4;
+      margin: 20mm 18mm 20mm;
+      @top-left { content: string(doc-title); font-family: "DejaVu Sans", Arial, sans-serif; font-size: 7.5pt; color: #6b7280; }
+      @bottom-left { content: "Confidential"; font-family: "DejaVu Sans", Arial, sans-serif; font-size: 7.5pt; color: #6b7280; }
+      @bottom-right { content: counter(page) " / " counter(pages); font-family: "DejaVu Sans", Arial, sans-serif; font-size: 7.5pt; color: #6b7280; }
+    }
+    @page :first { @top-left { content: none; } }
+
+    * { box-sizing: border-box; }
+    html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "DejaVu Sans", Arial, sans-serif;
+      font-size: 9.5pt;
+      line-height: 1.55;
+      color: #1f2328;
+    }
+    h1, h2, h3, h4 { margin: 0; color: #111; font-weight: 600; line-height: 1.3; break-after: avoid; }
+    h1 { font-size: 20pt; string-set: doc-title content(); }
+    h2 { font-size: 13pt; margin: 0 0 3mm; padding-bottom: 1.5mm; border-bottom: 0.75pt solid #1f2328; }
+    h3 { font-size: 11pt; margin: 0 0 1.5mm; }
+    h4 { font-size: 9.5pt; margin: 4mm 0 1mm; }
+    p { margin: 0 0 2.5mm; }
+    ul, ol { margin: 0 0 2.5mm; padding-left: 5mm; }
+    li { margin-bottom: 1mm; }
+    a { color: inherit; text-decoration: none; }
+    code, pre, .mono { font-family: "DejaVu Sans Mono", Consolas, monospace; }
+    code, .mono { font-size: 8.5pt; overflow-wrap: anywhere; }
+    .muted { color: #6b7280; }
+    .small { font-size: 8.5pt; }
+    .pre-line { white-space: pre-line; }
+    .page-break { break-before: page; }
+    section + section { margin-top: 9mm; }
+
+    /* Tables: hairlines only */
+    table { width: 100%; border-collapse: collapse; margin: 0 0 4mm; }
+    th, td { padding: 1.6mm 2mm 1.6mm 0; text-align: left; vertical-align: top; border-bottom: 0.5pt solid #d0d7de; }
+    thead th { font-weight: 600; color: #111; border-bottom: 0.75pt solid #1f2328; }
+    tr { break-inside: avoid; }
+    .num { text-align: right; white-space: nowrap; padding-right: 3mm; }
+    td.num:last-child, th.num:last-child { padding-right: 0; }
+    .kv { break-inside: avoid; }
+    .kv th { width: 32%; font-weight: 400; color: #57606a; }
+
+    /* Severity: a dot plus the word */
+    .sev { white-space: nowrap; }
+    .sev::before { content: ""; display: inline-block; width: 2mm; height: 2mm; border-radius: 1mm; margin-right: 1.5mm; vertical-align: 0.1mm; background: #8c959f; }
+    .sev-critical::before { background: #b3261e; }
+    .sev-high::before { background: #d4580b; }
+    .sev-medium::before { background: #b38600; }
+    .sev-low::before { background: #2f7d32; }
+    .sev-info::before { background: #3b6fb6; }
+
+    /* Title block */
+    .title-block { padding-bottom: 5mm; margin-bottom: 6mm; border-bottom: 0.75pt solid #1f2328; }
+    .title-block .kicker { color: #57606a; margin-bottom: 2mm; }
+    .title-block .target { margin: 1.5mm 0 0; color: #57606a; }
+    .meta { margin: 5mm 0 0; }
+    .meta th { width: 32%; font-weight: 400; color: #57606a; }
+
+    /* Summary figures: one row, hairline separators */
+    .figures { table-layout: fixed; margin: 3mm 0 2mm; }
+    .figures td { border: 0; border-left: 0.5pt solid #d0d7de; padding: 0 0 0 3mm; }
+    .figures td:first-child { border-left: 0; padding-left: 0; }
+    .figures .n { font-size: 16pt; font-weight: 600; line-height: 1.15; color: #111; }
+    .figures .l { color: #57606a; font-size: 8.5pt; }
+    .verdict { font-size: 11pt; margin: 0 0 1.5mm; }
+    .verdict b { font-weight: 600; }
+
+    .pageref::after { content: target-counter(attr(href), page); }
+
+    /* Contents */
+    .toc { margin: 0 0 2mm; padding: 0; list-style: none; }
+    .toc li { margin: 0; padding: 1.2mm 0; border-bottom: 0.5pt dotted #d0d7de; }
+    .toc .pageref { float: right; color: #57606a; }
+
+    /* Findings */
+    .finding { margin-top: 8mm; }
+    .finding:first-of-type { margin-top: 0; }
+    .finding-head { break-inside: avoid; break-after: avoid; }
+    .finding-head .line { color: #57606a; margin-bottom: 1mm; }
+    .finding .kv { margin-top: 2mm; }
+    pre {
+      white-space: pre-wrap; overflow-wrap: anywhere; margin: 1mm 0 2mm;
+      background: #f6f8fa; border: 0.5pt solid #d0d7de; padding: 2.5mm 3mm;
+      font-size: 7.8pt; line-height: 1.45;
+    }
+    .note { border-left: 0.75pt solid #8c959f; padding-left: 3mm; color: #57606a; }
+
+    @media print { .screen-only { display: none; } }
+
+    footer.doc-end { margin-top: 10mm; padding-top: 2mm; border-top: 0.5pt solid #d0d7de; color: #6b7280; font-size: 8pt; }
+
+    /* Browser view of the HTML report */
+    @media screen {
+      body { background: #f0f2f4; padding: 32px 16px; font-size: 14px; }
+      .doc { max-width: 820px; margin: 0 auto; background: #fff; padding: 56px 64px; border: 1px solid #d0d7de; }
+      .page-break { break-before: auto; margin-top: 44px; }
+      .print-only { display: none; }
+      a.xref:hover { text-decoration: underline; }
+      pre { max-height: 360px; overflow: auto; }
+    }
+    @media screen and (max-width: 640px) {
+      .doc { padding: 28px 20px; }
+      .figures td { display: inline-block; width: 32%; border: 0; padding: 0 0 8px; }
+    }
   </style>
 </head>
 <body>
-  <section class="cover">
-    <p class="muted">PenPal security assessment report</p>
+{% set risk_sev = overall_risk if overall_risk in ("critical", "high", "medium", "low", "info") else "none" %}
+<main class="doc">
+
+  {# ───────────────────────── Title and summary ───────────────────────── #}
+  <header class="title-block">
+    <p class="kicker">Security assessment report</p>
     <h1>{{ assessment.name }}</h1>
-    <p><strong>Target:</strong> {{ assessment.target_name }}{% if assessment.target_base_url %} — {{ assessment.target_base_url }}{% endif %}</p>
-    <div class="meta">
-      <p><strong>Generated:</strong> {{ generated_at }}</p>
-      <p><strong>Generated by:</strong> {{ generated_by_name }}</p>
-      <p><strong>Authorization holder:</strong> {{ assessment.owner_name }}</p>
-      <p><strong>Authorization reference:</strong> {{ assessment.authorization_reference }}</p>
-      <p><strong>Assessment status:</strong> {{ assessment.status.value }}</p>
-    </div>
-    <p class="muted">
-      Only assessor-confirmed findings appear in the main report. AI output is advisory and
-      was verified by a human assessor. Unverified AI suggestions are not presented as findings.
-    </p>
-  </section>
-
-  <section class="page-break">
-    <h2>1. Scope and authorization</h2>
-    <p><strong>Target description:</strong> {{ assessment.target_description or "Not provided." }}</p>
-    <p><strong>Hosting environment:</strong> {{ assessment.hosting_environment or "Not recorded." }}</p>
-    <p><strong>Authorization confirmed:</strong> {{ "Yes" if assessment.authorization_confirmed else "No" }}</p>
-    <table>
-      <thead><tr><th>Direction</th><th>Kind</th><th>Value</th><th>Note</th></tr></thead>
-      <tbody>
-        {% for item in scope_in %}
-        <tr><td>In scope</td><td>{{ item.kind.value }}</td><td>{{ item.value }}</td><td>{{ item.note or "" }}</td></tr>
-        {% endfor %}
-        {% for item in scope_out %}
-        <tr><td>Out of scope</td><td>{{ item.kind.value }}</td><td>{{ item.value }}</td><td>{{ item.note or "" }}</td></tr>
-        {% endfor %}
-        {% if not scope_in and not scope_out %}
-        <tr><td colspan="4">No scope items recorded.</td></tr>
-        {% endif %}
-      </tbody>
+    <p class="target">{{ assessment.target_name }}{% if assessment.target_base_url %} · <span class="mono">{{ assessment.target_base_url }}</span>{% endif %}</p>
+    <table class="meta">
+      <tr><th>Report date</th><td>{{ generated_date }}</td></tr>
+      <tr><th>Prepared by</th><td>{{ generated_by_name }}</td></tr>
+      <tr><th>Authorized by</th><td>{{ assessment.owner_name }}</td></tr>
+      <tr><th>Testing period</th><td>{% if scan_window %}{{ scan_window[0]|dt("%d %b %Y") }} – {{ scan_window[1]|dt("%d %b %Y") }}{% else %}No scans run{% endif %}</td></tr>
     </table>
+  </header>
 
-    <h2>2. Methodology</h2>
-    <p>
-      The assessment followed an eight-stage process: scope definition, reconnaissance,
-      scanning, security assessment, AI-assisted analysis, human verification, risk
-      assessment and reporting. Framework references: OWASP Web Security Testing Guide,
-      OWASP Top 10 (2021), CWE, NIST SP 800-115 and PTES.
+  <section id="overview">
+    <h2>Summary</h2>
+    <p class="verdict">
+      Overall risk: <b>{% if risk_sev == "none" %}none confirmed{% else %}<span class="sev sev-{{ risk_sev }}">{{ overall_risk|label }}</span>{% endif %}</b>
+      <span class="muted small">— {% if overall_risk_from_summary %}as rated in the approved summary{% else %}highest confirmed severity{% endif %}</span>
     </p>
-    <p><strong>Assessment categories:</strong> {{ selected_categories|join(", ") if selected_categories else "None recorded" }}</p>
-    <p><strong>Tools and versions:</strong> {{ tool_summary if tool_summary else "No scans recorded." }}</p>
-
-    <h2>3. Executive summary</h2>
-    <p class="muted">Server-generated facts (authoritative):</p>
     <p>{{ narrative }}</p>
-    {% if approved_summary %}
-    <h3>Approved assessment summary</h3>
-    <p><strong>Overall risk:</strong> {{ approved_summary.overall_risk or "not recorded" }}</p>
-    <p>{{ approved_summary.text }}</p>
-    {% if approved_summary.key_risks %}
-    <ul>
-      {% for risk in approved_summary.key_risks %}<li>{{ risk }}</li>{% endfor %}
-    </ul>
-    {% endif %}
-    {% else %}
-    <p class="muted">Deterministic server summary (no AI summary has been approved).</p>
-    {% endif %}
-    <table>
-      <thead><tr><th>Severity</th><th>Confirmed findings</th></tr></thead>
-      <tbody>
+
+    <table class="figures">
+      <tr>
+        <td><div class="n">{{ confirmed_total }}</div><div class="l">Confirmed</div></td>
         {% for severity, count in severity_rows %}
-        <tr><td>{{ severity }}</td><td>{{ count }}</td></tr>
+        <td><div class="n">{{ count }}</div><div class="l"><span class="sev sev-{{ severity|lower }}">{{ severity }}</span></div></td>
         {% endfor %}
-        <tr><th>Total confirmed</th><th>{{ confirmed_total }}</th></tr>
-      </tbody>
+      </tr>
     </table>
-    <p class="muted">
-      Severity shown here is the assessor's final severity. Tool and AI severities are
-      advisory and may differ.
+    <p class="muted small">
+      Not counted above: {{ verification_counts.get("pending", 0) }} pending review,
+      {{ verification_counts.get("needs_retest", 0) }} needing a retest and
+      {{ verification_counts.get("false_positive", 0) }} ruled out as false positives (Appendix A).
     </p>
-  </section>
 
-  <section class="page-break">
-    <h2>4. Confirmed findings</h2>
+    <h3 style="margin-top: 5mm">Confirmed findings</h3>
     {% if not findings %}
-    <p>No findings were confirmed.</p>
-    {% endif %}
-    {% for finding in findings %}
-    {% set sev = finding.final_severity.value if finding.final_severity else "unknown" %}
-    <article class="finding">
-      <span class="badge sev-{{ sev }}">{{ sev|upper }}</span>
-      <h3>{{ loop.index }}. {{ finding.title }}</h3>
-      <table>
-        <tbody>
-          <tr><th>Category</th><td>{{ finding.category.value }}</td></tr>
-          <tr><th>OWASP / CWE</th><td>{{ finding.owasp_category or "Not mapped" }}{% if finding.cwe %} / {{ finding.cwe }}{% endif %}</td></tr>
-          <tr><th>Endpoint</th><td>{{ finding.affected_url or "Not recorded" }}{% if finding.http_method %} ({{ finding.http_method }}){% endif %}{% if finding.parameter %} — parameter {{ finding.parameter }}{% endif %}</td></tr>
-          <tr><th>Tool / confidence</th><td>{{ finding.source.value }}{% if finding.tool_confidence %} / {{ finding.tool_confidence }}{% endif %}</td></tr>
-          <tr><th>Assistant-suggested severity</th><td>{{ finding.ai_suggested_severity.value if finding.ai_suggested_severity else "Not available" }}</td></tr>
-          <tr><th>Likelihood / impact</th><td>{{ finding.likelihood if finding.likelihood is not none else "not set" }} / {{ finding.impact if finding.impact is not none else "not set" }}</td></tr>
-          <tr><th>Verified by</th><td>User {{ finding.verified_by or "unknown" }} at {{ finding.verified_at or "unknown time" }}</td></tr>
-        </tbody>
-      </table>
-      <h4>Description</h4>
-      <p>{{ finding.description or "No description." }}</p>
-      <h4>Evidence</h4>
-      {% set items = evidence_by_finding.get(finding.id, []) %}
-      {% if not items %}
-      <p class="muted">No evidence items recorded.</p>
-      {% endif %}
-      {% for evidence in items %}
-      <p><strong>{{ evidence.type.value }}</strong>{% if evidence.filename %} — file {{ evidence.filename }}{% endif %}{% if evidence.sha256 %} — SHA-256 <code>{{ evidence.sha256 }}</code>{% endif %}</p>
-      {% if evidence.content %}<pre>{{ evidence.content }}</pre>{% endif %}
-      {% endfor %}
-      <h4>Final remediation</h4>
-      <p>{{ finding.final_remediation or "No remediation recorded." }}</p>
-    </article>
-    {% endfor %}
-  </section>
-
-  <section class="page-break">
-    <h2>Appendix A — Unverified findings and other outcomes</h2>
+    <p class="muted">No findings were confirmed during this assessment.</p>
+    {% else %}
     <table>
-      <thead><tr><th>Verification status</th><th>Count</th></tr></thead>
-      <tbody>
-        {% for status, count in appendix_verification_rows %}
-        <tr><td>{{ status }}</td><td>{{ count }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% if unverified_findings %}
-    <h3>UNVERIFIED — not treated as vulnerabilities</h3>
-    <table>
-      <thead><tr><th>Title</th><th>Category</th><th>Status</th><th>AI-suggested</th><th>Tool severity</th><th>Endpoint</th></tr></thead>
-      <tbody>
-        {% for finding in unverified_findings %}
+      <thead>
         <tr>
-          <td>UNVERIFIED: {{ finding.title }}</td>
-          <td>{{ finding.category.value }}</td>
-          <td>{{ finding.verification_status.value }}</td>
-          <td>{{ finding.ai_suggested_severity.value if finding.ai_suggested_severity else "not available" }}</td>
-          <td>{{ finding.tool_severity.value if finding.tool_severity else "not available" }}</td>
-          <td>{{ finding.affected_url or "not recorded" }}</td>
+          <th style="width: 9mm">#</th>
+          <th>Finding</th>
+          <th style="width: 22mm">Severity</th>
+          <th style="width: 34mm">Category</th>
+          <th class="num" style="width: 12mm">Score</th>
+          <th class="num print-only" style="width: 11mm">Page</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for finding in findings %}
+        {% set sev = finding.final_severity.value if finding.final_severity else "unknown" %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          <td><a class="xref" href="#finding-{{ loop.index }}">{{ finding.title }}</a>
+            {% if finding.affected_url %}<div class="muted mono small">{% if finding.http_method %}{{ finding.http_method }} {% endif %}{{ finding.affected_url }}</div>{% endif %}</td>
+          <td><span class="sev sev-{{ sev }}">{{ sev|label }}</span></td>
+          <td>{{ finding.category|label }}</td>
+          <td class="num">{{ finding.likelihood * finding.impact if finding.likelihood is not none and finding.impact is not none else "—" }}</td>
+          <td class="num print-only"><a class="pageref" href="#finding-{{ loop.index }}"></a></td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
     {% endif %}
 
-    <h2>Appendix B — AI usage and data handling</h2>
+    <h3 class="screen-only" style="margin-top: 5mm">Contents</h3>
+    <ol class="toc screen-only">
+      <li><a class="xref" href="#summary">1. Executive summary</a> <a class="pageref print-only" href="#summary"></a></li>
+      <li><a class="xref" href="#scope">2. Scope and authorization</a> <a class="pageref print-only" href="#scope"></a></li>
+      <li><a class="xref" href="#method">3. Method</a> <a class="pageref print-only" href="#method"></a></li>
+      <li><a class="xref" href="#details">4. Finding details</a> <a class="pageref print-only" href="#details"></a></li>
+      <li><a class="xref" href="#appendix-a">Appendix A. Findings not included</a> <a class="pageref print-only" href="#appendix-a"></a></li>
+      <li><a class="xref" href="#appendix-b">Appendix B. Use of AI</a> <a class="pageref print-only" href="#appendix-b"></a></li>
+      <li><a class="xref" href="#appendix-c">Appendix C. Scan log</a> <a class="pageref print-only" href="#appendix-c"></a></li>
+    </ol>
+  </section>
+
+  {# ───────────────────────── 1. Executive summary ───────────────────────── #}
+  <section id="summary" class="page-break">
+    <h2>1. Executive summary</h2>
+    {% if approved_summary %}
+    <h4 style="margin-top: 0">Approved assessment summary</h4>
+    <p class="pre-line">{{ approved_summary.text }}</p>
+    {% if approved_summary.key_risks %}
+    <h4>Key risks</h4>
+    <ul>
+      {% for risk in approved_summary.key_risks %}<li>{{ risk }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% else %}
+    <p>{{ narrative }}</p>
+    <p class="muted small">No AI-assisted summary has been approved for this assessment, so this summary is generated from the confirmed findings only.</p>
+    {% endif %}
+  </section>
+
+  {# ───────────────────────── 2. Scope ───────────────────────── #}
+  <section id="scope">
+    <h2>2. Scope and authorization</h2>
+    <table class="kv">
+      <tr><th>Target</th><td>{{ assessment.target_name }}{% if assessment.target_base_url %} · <span class="mono">{{ assessment.target_base_url }}</span>{% endif %}</td></tr>
+      <tr><th>Description</th><td>{{ assessment.target_description or "Not provided." }}</td></tr>
+      <tr><th>Hosting environment</th><td>{{ assessment.hosting_environment or "Not recorded." }}</td></tr>
+      <tr><th>Authorized by</th><td>{{ assessment.owner_name }}</td></tr>
+      <tr><th>Authorization reference</th><td>{{ assessment.authorization_reference }}</td></tr>
+      <tr><th>Authorization confirmed</th><td>{{ "Yes" if assessment.authorization_confirmed else "No" }}</td></tr>
+      <tr><th>Assessment status</th><td>{{ assessment.status|label }}</td></tr>
+    </table>
+    <table>
+      <thead><tr><th style="width: 22mm">Rule</th><th style="width: 26mm">Type</th><th>Value</th><th>Note</th></tr></thead>
+      <tbody>
+        {% for item in scope_in %}
+        <tr><td>In scope</td><td>{{ item.kind|label }}</td><td class="mono">{{ item.value }}</td><td>{{ item.note or "" }}</td></tr>
+        {% endfor %}
+        {% for item in scope_out %}
+        <tr><td>Excluded</td><td>{{ item.kind|label }}</td><td class="mono">{{ item.value }}</td><td>{{ item.note or "" }}</td></tr>
+        {% endfor %}
+        {% if not scope_in and not scope_out %}
+        <tr><td colspan="4" class="muted">No scope rules recorded.</td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </section>
+
+  {# ───────────────────────── 3. Method ───────────────────────── #}
+  <section id="method">
+    <h2>3. Method</h2>
     <p>
-      AI output is advisory. Every finding in the main report was verified by a human
-      assessor, who set the final severity and remediation. Target content sent to the
-      provider was redacted first: cookies, authorization headers, tokens, passwords,
-      API keys, query values, userinfo and hostnames, email addresses, phone numbers,
-      card-like numbers and IP addresses are replaced with typed placeholders.
+      Testing followed eight stages: scope definition, reconnaissance, scanning, security
+      assessment, AI-assisted analysis, human verification, risk assessment and reporting.
+      Every scan was checked against the scope rules before it ran.
+      References: OWASP Web Security Testing Guide, OWASP Top 10 (2021), CWE, NIST SP 800-115 and PTES.
+    </p>
+    <table class="kv">
+      <tr><th>Areas tested</th><td>{% if selected_categories %}{% for c in selected_categories %}{{ c|label }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}None recorded{% endif %}</td></tr>
+      <tr><th>Tools and versions</th><td>{{ tool_summary if tool_summary else "No scans recorded." }}</td></tr>
+      <tr><th>Severity rating</th><td>An assessor rates likelihood and impact from 1 to 5. The score (likelihood × impact, out of 25) sets the severity: 1–2 info, 3–5 low, 6–11 medium, 12–19 high, 20–25 critical. Tool and AI ratings are advisory only.</td></tr>
+    </table>
+  </section>
+
+  {# ───────────────────────── 4. Finding details ───────────────────────── #}
+  <section id="details">
+    <h2>4. Finding details</h2>
+    {% if not findings %}
+    <p class="muted">No findings were confirmed.</p>
+    {% endif %}
+    {% for finding in findings %}
+    {% set sev = finding.final_severity.value if finding.final_severity else "unknown" %}
+    <article class="finding" id="finding-{{ loop.index }}">
+      <div class="finding-head">
+        <h3>4.{{ loop.index }} {{ finding.title }}</h3>
+        <p class="line"><span class="sev sev-{{ sev }}">{{ sev|label }}</span> · {{ finding.category|label }}{% if finding.likelihood is not none and finding.impact is not none %} · score {{ finding.likelihood * finding.impact }} of 25{% endif %}</p>
+      </div>
+
+      <table class="kv">
+        <tr><th>Location</th><td class="mono">{% if finding.http_method %}{{ finding.http_method }} {% endif %}{{ finding.affected_url or "Not recorded" }}{% if finding.parameter %} (parameter {{ finding.parameter }}){% endif %}</td></tr>
+        <tr><th>Rating</th><td>{% if finding.likelihood is not none and finding.impact is not none %}Likelihood {{ finding.likelihood }} × impact {{ finding.impact }} = {{ finding.likelihood * finding.impact }}{% else %}Not scored{% endif %}</td></tr>
+        <tr><th>Reference</th><td>{{ finding.owasp_category or "Not mapped" }}{% if finding.cwe %}, {{ finding.cwe }}{% endif %}</td></tr>
+        <tr><th>Found by</th><td>{{ finding.source|label }}{% if finding.tool_confidence %} ({{ finding.tool_confidence }} confidence){% endif %}</td></tr>
+        {% if finding.ai_suggested_severity %}<tr><th>AI suggestion</th><td>{{ finding.ai_suggested_severity|label }} <span class="muted">(advisory only)</span></td></tr>{% endif %}
+        <tr><th>Verified by</th><td>{{ verifier_names.get(finding.verified_by, "Unknown assessor") }}{% if finding.verified_at %}, {{ finding.verified_at|dt }}{% endif %}</td></tr>
+      </table>
+
+      <h4>Description</h4>
+      <p class="pre-line">{{ finding.description or "No description recorded." }}</p>
+
+      <h4>Remediation</h4>
+      <p class="pre-line">{{ finding.final_remediation or "No remediation recorded." }}</p>
+
+      {% set items = evidence_by_finding.get(finding.id, []) %}
+      {% if items %}
+      <h4>Evidence</h4>
+      {% for evidence in items %}
+      <p class="small" style="margin-bottom: 1mm">{{ evidence.type|label }}{% if evidence.filename %}: <span class="mono">{{ evidence.filename }}</span>{% endif %}{% if evidence.sha256 %} <span class="muted">(SHA-256 <code>{{ evidence.sha256 }}</code>)</span>{% endif %}</p>
+      {% if evidence.content %}<pre>{{ evidence.content }}</pre>{% endif %}
+      {% endfor %}
+      {% endif %}
+
+    </article>
+    {% endfor %}
+  </section>
+
+  {# ───────────────────────── Appendices ───────────────────────── #}
+  <section id="appendix-a">
+    <h2>Appendix A. Findings not included</h2>
+    <p class="muted">These were recorded but not confirmed by an assessor, so they are not treated as vulnerabilities.</p>
+    <table class="kv" style="width: 60%">
+      <tr><th>Pending review</th><td class="num">{{ verification_counts.get("pending", 0) }}</td></tr>
+      {% for status, count in appendix_verification_rows %}
+      <tr><th>{{ status }}</th><td class="num">{{ count }}</td></tr>
+      {% endfor %}
+    </table>
+    {% if unverified_findings %}
+    <table>
+      <thead><tr><th>Title</th><th style="width: 26mm">Status</th><th style="width: 22mm">Tool rating</th><th style="width: 22mm">AI rating</th></tr></thead>
+      <tbody>
+        {% for finding in unverified_findings %}
+        <tr>
+          <td>UNVERIFIED: {{ finding.title }}
+            <div class="muted small">{{ finding.category|label }}{% if finding.affected_url %} · <span class="mono">{{ finding.affected_url }}</span>{% endif %}</div></td>
+          <td>{{ finding.verification_status|label }}</td>
+          <td>{{ finding.tool_severity|label if finding.tool_severity else "—" }}</td>
+          <td>{{ finding.ai_suggested_severity|label if finding.ai_suggested_severity else "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+
+  <section id="appendix-b">
+    <h2>Appendix B. Use of AI</h2>
+    <p>
+      AI was used to suggest explanations and fixes. It never set a severity or confirmed a
+      finding: an assessor verified every finding in this report and approved any summary used.
+      Before anything was sent to an AI provider, sensitive values were replaced with placeholders:
+      cookies, authorization headers, tokens, passwords, API keys, query values, user info and
+      hostnames, email addresses, phone numbers, card-like numbers and IP addresses.
     </p>
     {% if ai_usage %}
-    <table>
-      <thead><tr><th>Provider</th><th>Model</th><th>Analyses</th></tr></thead>
+    <table style="width: 70%">
+      <thead><tr><th>Provider</th><th>Model</th><th class="num">Analyses</th></tr></thead>
       <tbody>
         {% for item in ai_usage %}
-        <tr><td>{{ item.provider }}</td><td>{{ item.model }}</td><td>{{ item.count }}</td></tr>
+        <tr><td>{{ item.provider }}</td><td class="mono">{{ item.model }}</td><td class="num">{{ item.count }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
     {% else %}
-    <p>No AI analyses were recorded for this assessment.</p>
+    <p class="muted">No AI analyses were recorded for this assessment.</p>
     {% endif %}
     {% if redaction_summary %}
-    <p><strong>Redaction summary:</strong>
-      {% for kind, count in redaction_summary.items() %}{{ kind }}={{ count }}{% if not loop.last %}, {% endif %}{% endfor %}
-    </p>
+    <p>Values redacted before sending:
+      <span class="mono">{% for kind, count in redaction_summary.items() %}{{ kind }}={{ count }}{% if not loop.last %}, {% endif %}{% endfor %}</span></p>
     {% endif %}
     {% if draft_summary %}
-    <h3>UNVERIFIED AI summary draft (not approved)</h3>
-    <p class="muted">
-      This prose is an unapproved draft. It is not the authoritative executive summary
-      and does not change any finding, severity or remediation.
-    </p>
-    <p>{{ draft_summary.text }}</p>
+    <h4>UNVERIFIED AI summary draft (not approved)</h4>
+    <p class="note">This draft has not been approved. It is not the executive summary and does not change any finding, severity or fix.</p>
+    <p class="pre-line">{{ draft_summary.text }}</p>
     {% if draft_summary.key_risks %}
     <ul>
       {% for risk in draft_summary.key_risks %}<li>{{ risk }}</li>{% endfor %}
     </ul>
     {% endif %}
     {% endif %}
-    <h4>AI limitations</h4>
-    <p>
-      AI output is advisory and can be wrong or manipulated by target content. A human
-      assessor verified every confirmed finding and approved any summary used above.
-      Free hosted models have rate limits and may change or disappear.
+    <p class="muted small">
+      Limitations: AI output can be wrong, and content on the tested system can try to mislead it.
+      Hosted models have rate limits and may change over time.
     </p>
+  </section>
 
-    <h2>Appendix C — Scan log</h2>
+  <section id="appendix-c">
+    <h2>Appendix C. Scan log</h2>
     <table>
-      <thead><tr><th>Tool</th><th>Profile</th><th>Status</th><th>Started</th><th>Finished</th><th>Duration (s)</th><th>Tool version</th></tr></thead>
+      <thead><tr><th>Tool</th><th>Profile</th><th>Status</th><th>Started</th><th class="num">Duration</th><th>Version</th></tr></thead>
       <tbody>
         {% for scan in scan_history %}
         <tr>
-          <td>{{ scan.tool.value }}</td>
-          <td>{{ scan.profile }}</td>
-          <td>{{ scan.status.value }}</td>
-          <td>{{ scan.started_at or "" }}</td>
-          <td>{{ scan.finished_at or "" }}</td>
-          <td>{{ "%.1f"|format(scan.duration_seconds) if scan.duration_seconds is not none else "" }}</td>
-          <td>{{ scan.tool_version or "" }}</td>
+          <td>{{ scan.tool|label }}</td>
+          <td>{{ scan.profile|label }}</td>
+          <td>{{ scan.status|label }}</td>
+          <td>{{ scan.started_at|dt("%d %b %Y, %H:%M") or "—" }}</td>
+          <td class="num">{{ "%.1f s"|format(scan.duration_seconds) if scan.duration_seconds is not none else "—" }}</td>
+          <td class="mono">{{ scan.tool_version or "—" }}</td>
         </tr>
         {% endfor %}
         {% if not scan_history %}
-        <tr><td colspan="7">No scans recorded.</td></tr>
+        <tr><td colspan="6" class="muted">No scans recorded.</td></tr>
         {% endif %}
       </tbody>
     </table>
   </section>
 
-  <footer>
-    Generated by PenPal. Confirmed findings only. Evidence excerpts are truncated for the
-    report; full raw output and hashes remain in the assessment record.
+  <footer class="doc-end">
+    Generated by PenPal on {{ generated_at }}. Confirmed findings only. Evidence excerpts are
+    shortened for the report; full output and file hashes remain in the assessment record.
   </footer>
+
+</main>
 </body>
 </html>

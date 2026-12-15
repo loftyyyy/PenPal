@@ -6,14 +6,13 @@ import asyncio
 import os
 from logging.config import fileConfig
 
+import app.db.models  # noqa: F401  (registers every table)
 from alembic import context
+from app.core.config import get_settings
+from app.db.base import Base
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
-
-from app.core.config import get_settings
-from app.db.base import Base
-import app.db.models  # noqa: F401  (registers every table)
 
 config = context.config
 

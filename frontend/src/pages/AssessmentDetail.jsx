@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { Trash2 } from 'lucide-react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useParams } from 'react-router-dom'
+import { Radar, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 import Modal from '../components/common/Modal'
 import Spinner from '../components/common/Spinner'
+import PageHeader from '../components/common/PageHeader'
+import EmptyState from '../components/common/EmptyState'
 import ScanErrorModal from '../components/scans/ScanErrorModal'
 import { getErrorMessage, parseApiError } from '../utils/errors'
 import { labelize } from '../utils/findings'
 import { penpalApi } from '../services/penpalApi'
-import { useAssessments } from '../context/AssessmentContext'
+import { useAssessments } from '../context/assessments'
+import Card from '../components/common/Card'
+import StatGrid from '../components/common/StatGrid'
 
 const SCAN_TYPES = [
   { label: 'Nmap quick', tool: 'nmap', profile: 'quick' },
@@ -16,6 +20,20 @@ const SCAN_TYPES = [
   { label: 'ZAP active_limited', tool: 'zap', profile: 'active_limited' },
   { label: 'HTTP config baseline', tool: 'http_checks', profile: 'config_baseline' },
 ]
+
+const SCAN_GROUPS = [
+  { tool: 'nmap', label: 'Network' },
+  { tool: 'zap', label: 'Web app' },
+  { tool: 'http_checks', label: 'Configuration' },
+]
+
+const SCAN_STATUS_COLOR = {
+  queued: 'var(--color-text-muted)',
+  running: 'var(--color-info)',
+  completed: 'var(--color-success)',
+  failed: 'var(--color-danger)',
+  cancelled: 'var(--color-text-muted)',
+}
 
 const DRY_RUN_TOOLS = ['http_checks', 'nmap', 'zap', 'whatweb', 'curl', 'dig', 'whois']
 const SCOPE_KINDS = ['host', 'ip', 'cidr', 'url_prefix', 'port']
@@ -28,7 +46,7 @@ export default function AssessmentDetail() {
   const [scope, setScope] = useState([])
   const [scans, setScans] = useState([])
   const [stats, setStats] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [loadedFor, setLoadedFor] = useState(null)
   const [error, setError] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [authError, setAuthError] = useState('')
@@ -43,29 +61,27 @@ export default function AssessmentDetail() {
   const [scanLaunching, setScanLaunching] = useState(null)
   const [scanError, setScanError] = useState(null)
 
-  const load = async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const [assessmentResponse, scopeResponse, scanResponse, dashboardResponse] = await Promise.all([
-        penpalApi.getAssessment(id),
-        penpalApi.scope(id),
-        penpalApi.scans(id, { page: 1, page_size: 20 }),
-        penpalApi.dashboard(id),
-      ])
+  // State is only written once the requests settle; `loading` is derived from loadedFor.
+  const load = () => Promise.all([
+    penpalApi.getAssessment(id),
+    penpalApi.scope(id),
+    penpalApi.scans(id, { page: 1, page_size: 20 }),
+    penpalApi.dashboard(id),
+  ]).then(
+    ([assessmentResponse, scopeResponse, scanResponse, dashboardResponse]) => {
       setAssessment(assessmentResponse.data)
       setScope(scopeResponse.data ?? [])
       setScans(scanResponse.data?.items ?? [])
       setStats(dashboardResponse.data)
       selectAssessment(Number(id))
-    } catch (e) {
-      setError(getErrorMessage(e))
-    } finally {
-      setLoading(false)
-    }
-  }
+      setError('')
+    },
+  )
+    .catch((e) => setError(getErrorMessage(e)))
+    .finally(() => setLoadedFor(id))
 
-  useEffect(() => { load() }, [id]) // eslint-disable-line
+  const loadForId = useEffectEvent(() => load())
+  useEffect(() => { loadForId() }, [id])
 
   useEffect(() => {
     if (!scans.some((scan) => scan.status === 'queued' || scan.status === 'running')) return
@@ -197,181 +213,199 @@ export default function AssessmentDetail() {
     scopeValueRef.current?.focus()
   }
 
-  if (loading) return <Spinner className="mt-16" />
-  if (error) return <div className="ui-page ui-panel text-center text-text-secondary">{error}</div>
+  if (loadedFor !== id) return <Spinner className="mt-16" />
+  if (error) return <div className="ui-page ui-card"><EmptyState title="Couldn’t load this assessment">{error}</EmptyState></div>
   if (!assessment) return null
 
   const authorized = assessment.authorization_confirmed
+  const figures = [
+    { label: 'Findings', value: stats?.total_findings ?? 0, to: '/findings' },
+    { label: 'Confirmed', value: stats?.status_counts?.confirmed ?? 0, to: '/findings?status=confirmed' },
+    { label: 'Pending review', value: stats?.status_counts?.pending ?? 0, to: '/findings?status=pending' },
+    { label: 'AI coverage', value: `${Math.round(stats?.ai_coverage?.coverage_percent ?? 0)}%`, to: '/ai' },
+  ]
 
   return (
-    <div className="ui-page space-y-4">
-      <div>
-        <p className="ui-caption mb-0.5">
-          <Link to="/assessments" className="hover:text-primary">Assessments</Link>
-          {' / '}
-          <span className="text-text-primary">{assessment.name}</span>
-        </p>
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h1>{assessment.name}</h1>
-            <p className="ui-caption mt-0.5">{assessment.target_name} · {assessment.target_base_url ?? 'No base URL'}</p>
-          </div>
-          <span className="ui-badge ui-badge--neutral">{labelize(assessment.status)}</span>
-        </div>
-      </div>
+    <div className="ui-page space-y-6">
+      <PageHeader
+        crumbs={[{ label: 'Assessments', to: '/assessments' }, { label: assessment.name }]}
+        title={assessment.name}
+        description={[assessment.target_name, assessment.target_base_url].filter(Boolean).join(' · ')}
+        actions={<span className="ui-dot" style={{ '--dot': 'var(--color-primary)' }}>{labelize(assessment.status)}</span>}
+      />
 
-      {!authorized && (
-        <div className="ui-alert ui-alert--warning space-y-2">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-[12px] font-semibold text-text-primary">Authorization not confirmed</p>
-              <p className="text-text-secondary">Scans stay blocked until written authorization is recorded.</p>
+      {authorized ? (
+        <p className="flex items-center gap-2 text-text-secondary">
+          <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
+          <span>Authorization confirmed.</span>
+          {assessment.authorization_reference && (
+            <span className="truncate text-text-muted">Reference: {assessment.authorization_reference}</span>
+          )}
+        </p>
+      ) : (
+        <div className="ui-alert ui-alert--warning">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+              <div>
+                <p className="font-medium text-text-primary">Authorization not confirmed</p>
+                <p className="text-text-secondary">Scans stay blocked until written authorization is recorded.</p>
+              </div>
             </div>
             <button onClick={confirmAuth} disabled={confirming} data-variant="primary">
               {confirming ? 'Confirming…' : 'Confirm authorization'}
             </button>
           </div>
-          {authError && <p className="text-danger">{authError}</p>}
+          {authError && <p role="alert" className="mt-2 text-danger">{authError}</p>}
         </div>
       )}
 
-      {authorized && (
-        <div className="ui-alert ui-alert--success flex items-center gap-2">
-          <span className="h-1.5 w-1.5 rounded-full bg-success" />
-          <p className="text-success">Authorization confirmed.</p>
-        </div>
-      )}
+      <StatGrid items={figures} />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          { label: 'Findings', value: stats?.total_findings ?? 0 },
-          { label: 'Confirmed', value: stats?.status_counts?.confirmed ?? 0 },
-          { label: 'Pending', value: stats?.status_counts?.pending ?? 0 },
-          { label: 'AI coverage', value: `${stats?.ai_coverage?.coverage_percent ?? 0}%` },
-        ].map(({ label, value }) => (
-          <div key={label} className="ui-panel">
-            <p className="ui-caption uppercase tracking-[0.4px]">{label}</p>
-            <p className="ui-stat-value mt-1">{value}</p>
-          </div>
-        ))}
-      </div>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {/* Scope */}
+        <Card title="Scope" description="Targets the scope guard allows or blocks.">
 
-      <div className="flex flex-wrap gap-2">
-        <Link to="/" className="ui-button" data-variant="outline">Dashboard</Link>
-        <Link to="/findings" className="ui-button" data-variant="outline">Findings</Link>
-        <Link to="/reports" className="ui-button" data-variant="outline">Reports</Link>
-      </div>
+          {scopeError && <p role="alert" className="border-b border-border px-4.5 py-3 text-danger">{scopeError}</p>}
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <div className="ui-panel">
-          <p className="ui-section-heading mb-3">Scope</p>
-          {scopeError && (
-            <div className="ui-alert ui-alert--danger mb-3">
-              <p className="text-danger">{scopeError}</p>
-            </div>
-          )}
           {scope.length === 0 ? (
-            <p className="mb-3 text-text-secondary">No scope entries defined.</p>
+            <p className="px-4.5 py-6 text-center text-text-muted">No scope rules yet. Add the first one below.</p>
           ) : (
-            <div className="mb-3 space-y-1.5">
+            <ul className="ui-list">
               {scope.map((entry) => (
-                <div key={entry.id} className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: entry.in_scope ? 'var(--color-success)' : 'var(--color-danger)' }} />
-                    <span className="truncate font-mono text-text-primary">{entry.value}</span>
-                    <span className="shrink-0 text-text-muted">{labelize(entry.kind)}</span>
-                  </div>
+                <li key={entry.id}>
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span
+                      className="ui-dot w-16 shrink-0 text-[12px]"
+                      style={{ '--dot': entry.in_scope ? 'var(--color-success)' : 'var(--color-danger)' }}
+                    >
+                      {entry.in_scope ? 'In scope' : 'Excluded'}
+                    </span>
+                    <span className="truncate font-mono text-[12px] text-text-primary">{entry.value}</span>
+                    <span className="shrink-0 text-[12px] text-text-muted">{labelize(entry.kind)}</span>
+                  </span>
                   <button type="button" onClick={() => setPendingRemoval(entry)} data-variant="ghost">Remove</button>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-          <form onSubmit={addScope} className="mb-3 flex flex-wrap items-end gap-2">
+
+          <form onSubmit={addScope} className="flex flex-wrap items-end gap-2 border-t border-border px-4.5 py-4">
             <label className="block">
-              <span className="mb-1 block">Kind</span>
+              <span className="mb-1.5 block">Type</span>
               <select value={scopeForm.kind} onChange={(e) => setScopeForm((s) => ({ ...s, kind: e.target.value }))}>
                 {SCOPE_KINDS.map((kind) => <option key={kind} value={kind}>{labelize(kind)}</option>)}
               </select>
             </label>
-            <label className="block flex-1">
-              <span className="mb-1 block">Value</span>
+            <label className="block min-w-40 flex-1">
+              <span className="mb-1.5 block">Value</span>
               <input
                 ref={scopeValueRef}
                 required
                 value={scopeForm.value}
                 onChange={(e) => setScopeForm((s) => ({ ...s, value: e.target.value }))}
                 placeholder="target"
-                className="w-full"
+                className="w-full font-mono"
               />
             </label>
-            <button type="submit" disabled={addingScope} data-variant="primary">{addingScope ? 'Adding…' : 'Add'}</button>
+            <button type="submit" disabled={addingScope} data-variant="outline">{addingScope ? 'Adding…' : 'Add rule'}</button>
           </form>
-          <div className="flex flex-wrap gap-2">
-            <select
-              aria-label="Dry-run tool"
-              value={dryRunTool}
-              onChange={(e) => setDryRunTool(e.target.value)}
-            >
-              {DRY_RUN_TOOLS.map((tool) => <option key={tool} value={tool}>{labelize(tool)}</option>)}
-            </select>
-            <input type="text" placeholder="Dry-run a URL against scope" value={dryRunUrl} onChange={(e) => setDryRunUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && dryRun()} className="min-w-0 flex-1" />
-            <button type="button" onClick={dryRun} data-variant="outline">Check</button>
-          </div>
-          {dryRunResult && (
-            <div className="mt-2 space-y-1 text-[11px]">
-              <p style={{ color: dryRunResult.error ? 'var(--color-danger)' : dryRunResult.allowed ? 'var(--color-success)' : 'var(--color-danger)' }}>
-                {dryRunResult.error ?? (dryRunResult.allowed ? 'Allowed' : 'Blocked')}
-              </p>
-              {dryRunResult.reasons?.length > 0 && <p className="text-text-muted">{dryRunResult.reasons.join('; ')}</p>}
-              {dryRunResult.guidance?.length > 0 && (
-                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-text-muted">
-                  {dryRunResult.guidance.map((item) => <li key={item}>{item}</li>)}
-                </ul>
-              )}
-              {dryRunResult.expected_scope?.length > 0 && (
-                <p className="mt-1 text-text-muted">
-                  Expected scope: {dryRunResult.expected_scope.join(' or ')}
-                </p>
-              )}
-              {dryRunResult.target_format && (
-                <p className="text-text-muted">{dryRunResult.target_format}</p>
-              )}
-            </div>
-          )}
-        </div>
 
-        <div className="ui-panel">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <p className="ui-section-heading">Scans</p>
-            <button type="button" onClick={load} data-variant="ghost">Refresh</button>
+          <div className="border-t border-border px-4.5 py-4">
+            <p className="mb-2 font-medium text-text-primary">Test a target</p>
+            <div className="flex flex-wrap gap-2">
+              <select aria-label="Dry-run tool" value={dryRunTool} onChange={(e) => setDryRunTool(e.target.value)}>
+                {DRY_RUN_TOOLS.map((tool) => <option key={tool} value={tool}>{labelize(tool)}</option>)}
+              </select>
+              <input
+                type="text"
+                placeholder="Dry-run a URL against scope"
+                value={dryRunUrl}
+                onChange={(e) => setDryRunUrl(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && dryRun()}
+                className="min-w-0 flex-1 font-mono"
+              />
+              <button type="button" onClick={dryRun} data-variant="outline">Check</button>
+            </div>
+            {dryRunResult && (
+              <div className="mt-3 space-y-1.5 rounded-md border border-border bg-surface p-3">
+                <p
+                  className="ui-dot font-medium"
+                  style={{ '--dot': dryRunResult.allowed && !dryRunResult.error ? 'var(--color-success)' : 'var(--color-danger)' }}
+                >
+                  {dryRunResult.error ?? (dryRunResult.allowed ? 'Allowed' : 'Blocked')}
+                </p>
+                {dryRunResult.reasons?.length > 0 && <p className="text-text-muted">{dryRunResult.reasons.join('; ')}</p>}
+                {dryRunResult.guidance?.length > 0 && (
+                  <ul className="list-disc space-y-0.5 pl-5 text-text-secondary">
+                    {dryRunResult.guidance.map((item) => <li key={item}>{item}</li>)}
+                  </ul>
+                )}
+                {dryRunResult.expected_scope?.length > 0 && (
+                  <p className="text-text-muted">Expected scope: {dryRunResult.expected_scope.join(' or ')}</p>
+                )}
+                {dryRunResult.target_format && <p className="text-text-muted">{dryRunResult.target_format}</p>}
+              </div>
+            )}
           </div>
-          <div className="mb-3 flex flex-wrap gap-2">
-            {SCAN_TYPES.map((scanType) => (
-              <button
-                type="button"
-                key={scanType.label}
-                onClick={() => launchScan(scanType)}
-                disabled={!authorized || scanLaunching === scanType.label}
-                data-variant="outline"
-              >
-                {scanLaunching === scanType.label ? 'Launching…' : scanType.label}
-              </button>
+        </Card>
+
+        {/* Scans */}
+        <Card
+          title="Scans"
+          description={authorized ? 'Every scan is checked against scope first.' : 'Confirm authorization to unlock scans.'}
+          actions={<button type="button" onClick={load} data-variant="ghost">Refresh</button>}
+        >
+
+          <div className="space-y-3 border-b border-border px-4.5 py-4">
+            {SCAN_GROUPS.map((group) => (
+              <div key={group.tool} className="flex flex-wrap items-center gap-2">
+                <span className="w-28 shrink-0 text-[12px] text-text-muted">{group.label}</span>
+                {SCAN_TYPES.filter((t) => t.tool === group.tool).map((scanType) => (
+                  <button
+                    type="button"
+                    key={scanType.label}
+                    onClick={() => launchScan(scanType)}
+                    disabled={!authorized || scanLaunching === scanType.label}
+                    data-variant="outline"
+                  >
+                    {scanLaunching === scanType.label ? 'Launching…' : scanType.label}
+                  </button>
+                ))}
+              </div>
             ))}
           </div>
+
           {scans.length === 0 ? (
-            <p className="text-text-secondary">No scans yet.</p>
+            <EmptyState icon={Radar} title="No scans yet">Launch one above. Results show up here as they run.</EmptyState>
           ) : (
-            <div className="space-y-1.5">
-              {scans.map((scan) => (
-                <div key={scan.id} className="flex items-center justify-between gap-3 text-[11px]">
-                  <span className="font-mono text-text-primary">#{scan.id} {scan.tool}/{scan.profile}</span>
-                  <span className="text-text-secondary">{scan.status} · {scan.progress}%</span>
-                </div>
-              ))}
-            </div>
+            <ul className="ui-list">
+              {scans.map((scan) => {
+                const active = scan.status === 'running' || scan.status === 'queued'
+                return (
+                  <li key={scan.id} className="flex-wrap">
+                    <span className="min-w-0">
+                      <span className="block font-medium text-text-primary">
+                        {labelize(scan.tool)} <span className="font-normal text-text-muted">{labelize(scan.profile)}</span>
+                      </span>
+                      <span className="block font-mono text-[12px] text-text-muted">#{scan.id}</span>
+                    </span>
+                    <span className="flex items-center gap-3">
+                      {active && (
+                        <span className="ui-bar w-24" aria-label={`${scan.progress}% complete`}>
+                          <span style={{ width: `${scan.progress ?? 0}%`, background: 'var(--color-info)' }} />
+                        </span>
+                      )}
+                      <span className="ui-dot whitespace-nowrap text-[12px]" style={{ '--dot': SCAN_STATUS_COLOR[scan.status] }}>
+                        {labelize(scan.status)}{active ? ` · ${scan.progress ?? 0}%` : ''}
+                      </span>
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
           )}
-          {!authorized && <p className="ui-caption mt-2">Confirm authorization to unlock scans.</p>}
-        </div>
+        </Card>
       </div>
 
       <ScanErrorModal
@@ -387,7 +421,6 @@ export default function AssessmentDetail() {
         tone="danger"
         size="sm"
         icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
-        eyebrow={<span className="ui-badge ui-badge--danger">Scope rule</span>}
         title="Remove scope rule"
         footer={(
           <>
@@ -415,9 +448,9 @@ export default function AssessmentDetail() {
             <p className="text-text-secondary">
               Remove this rule from the assessment scope? Future scans targeting it will be evaluated without this rule.
             </p>
-            <div className="flex items-center justify-between gap-2 rounded-[2px] border border-border bg-surface px-3 py-2">
-              <span className="truncate font-mono text-text-primary">{pendingRemoval.value}</span>
-              <span className="ui-badge ui-badge--neutral shrink-0">{labelize(pendingRemoval.kind)}</span>
+            <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2">
+              <span className="truncate font-mono text-[12px] text-text-primary">{pendingRemoval.value}</span>
+              <span className="shrink-0 text-[12px] text-text-muted">{labelize(pendingRemoval.kind)}</span>
             </div>
           </div>
         )}

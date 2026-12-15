@@ -7,3 +7,17 @@ export function labelize(value) {
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (character) => character.toUpperCase())
 }
+
+const SOURCE_LABELS = {
+  manual: 'Manual',
+  zap: 'ZAP',
+  nmap: 'Nmap',
+  whatweb: 'WhatWeb',
+  http_checks: 'HTTP checks',
+}
+
+export const SOURCES = Object.keys(SOURCE_LABELS)
+
+export function sourceLabel(value) {
+  return SOURCE_LABELS[value] ?? labelize(value)
+}

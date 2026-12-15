@@ -25,7 +25,7 @@ export default function Modal({
   tone = 'default',
   size = 'md',
   showCloseButton = true,
-  showToneAccent = true,
+  showToneAccent = false,
   footer,
   children,
 }) {
@@ -72,12 +72,12 @@ export default function Modal({
             )}
             <div className="min-w-0">
               {eyebrow && (
-                <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                   {eyebrow}
                 </div>
               )}
               {title && (
-                <h2 id={titleId} className="truncate text-[14px] font-semibold text-text-primary">
+                <h2 id={titleId} className="text-section-title font-semibold leading-snug text-text-primary">
                   {title}
                 </h2>
               )}

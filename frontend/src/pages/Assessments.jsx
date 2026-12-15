@@ -1,23 +1,28 @@
-
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Search, ChevronDown, ShieldPlus } from 'lucide-react'
+import { ClipboardList, Plus, Search } from 'lucide-react'
 import Modal from '../components/common/Modal'
 import Spinner from '../components/common/Spinner'
+import PageHeader from '../components/common/PageHeader'
+import EmptyState from '../components/common/EmptyState'
+import DataTable from '../components/common/DataTable'
+import Pagination from '../components/common/Pagination'
+import usePaged from '../hooks/usePaged'
 import { getErrorMessage } from '../utils/errors'
 import { labelize } from '../utils/findings'
-import { useAssessments } from '../context/AssessmentContext'
+import { useAssessments } from '../context/assessments'
 import { penpalApi } from '../services/penpalApi'
 
-const STATUS_OPTS = [
-  'All',
-  'draft',
-  'ready',
-  'in_progress',
-  'in_review',
-  'completed',
-  'archived',
-]
+const PAGE_SIZE = 10
+const STATUS_OPTS = ['All', 'draft', 'ready', 'in_progress', 'in_review', 'completed', 'archived']
+const STATUS_COLOR = {
+  draft: 'var(--color-text-muted)',
+  ready: 'var(--color-info)',
+  in_progress: 'var(--color-primary)',
+  in_review: 'var(--color-warning)',
+  completed: 'var(--color-success)',
+  archived: 'var(--color-text-muted)',
+}
 
 const CATEGORIES = [
   'injection',
@@ -40,35 +45,21 @@ function NewAssessmentModal({ onClose, onCreated }) {
     authorization_reference: '',
     hosting_environment: '',
   })
-
-  const [categories, setCategories] = useState([
-    'authentication',
-    'access_control',
-    'injection',
-  ])
-
+  const [categories, setCategories] = useState(['authentication', 'access_control', 'injection'])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-
-  const set = (key) => (event) =>
-    setForm((current) => ({
-      ...current,
-      [key]: event.target.value,
-    }))
+  const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }))
 
   const toggleCategory = (category) => {
-    setCategories((current) =>
-      current.includes(category)
-        ? current.filter((item) => item !== category)
-        : [...current, category]
-    )
+    setCategories((current) => current.includes(category)
+      ? current.filter((item) => item !== category)
+      : [...current, category])
   }
 
   const handleSubmit = async (event) => {
     event.preventDefault()
     setError('')
     setSubmitting(true)
-
     try {
       const { data } = await penpalApi.createAssessment({
         name: form.name.trim(),
@@ -80,7 +71,6 @@ function NewAssessmentModal({ onClose, onCreated }) {
         hosting_environment: form.hosting_environment.trim() || null,
         selected_categories: categories,
       })
-
       onCreated(data)
     } catch (err) {
       setError(getErrorMessage(err))
@@ -94,59 +84,58 @@ function NewAssessmentModal({ onClose, onCreated }) {
       open
       onClose={onClose}
       size="lg"
-      icon={<ShieldPlus className="h-4 w-4" aria-hidden="true" />}
-      eyebrow={<span className="ui-badge ui-badge--info">Assessment setup</span>}
       title="New assessment"
       footer={(
         <>
           <button type="button" onClick={onClose} data-variant="outline">Cancel</button>
           <button type="submit" form="new-assessment-form" disabled={submitting} data-variant="primary">
-            {submitting ? 'Creating…' : 'Create'}
+            {submitting ? 'Creating…' : 'Create assessment'}
           </button>
         </>
       )}
     >
-      {error && <p className="ui-alert ui-alert--danger mb-3">{error}</p>}
-      <form id="new-assessment-form" onSubmit={handleSubmit} className="space-y-3">
+      {error && <p role="alert" className="ui-alert ui-alert--danger mb-4 text-danger">{error}</p>}
+      <form id="new-assessment-form" onSubmit={handleSubmit} className="space-y-4">
+        <p className="text-text-muted">Fields marked optional can be filled in later. Scans stay blocked until authorization is confirmed.</p>
         <label className="block">
-          <span className="mb-1 block uppercase tracking-wide">Name *</span>
+          <span className="mb-1.5 block">Name</span>
           <input required maxLength={200} placeholder="LSRS Final Assessment" value={form.name} onChange={set('name')} className="w-full" />
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block uppercase tracking-wide">Target name *</span>
+            <span className="mb-1.5 block">Target name</span>
             <input required maxLength={200} placeholder="Love & Styles Rental System" value={form.target_name} onChange={set('target_name')} className="w-full" />
           </label>
           <label className="block">
-            <span className="mb-1 block uppercase tracking-wide">Owner / authorizer *</span>
+            <span className="mb-1.5 block">Owner / authorizer</span>
             <input required maxLength={200} placeholder="LSRS owners" value={form.owner_name} onChange={set('owner_name')} className="w-full" />
           </label>
         </div>
         <label className="block">
-          <span className="mb-1 block uppercase tracking-wide">Target base URL</span>
+          <span className="mb-1.5 block">Target base URL <span className="font-normal text-text-muted">(optional)</span></span>
           <input type="url" maxLength={2048} placeholder="http://target:3000" value={form.target_base_url} onChange={set('target_base_url')} className="w-full" />
         </label>
         <label className="block">
-          <span className="mb-1 block uppercase tracking-wide">Authorization reference *</span>
+          <span className="mb-1.5 block">Authorization reference</span>
           <input required maxLength={5000} placeholder="signed-authorization-letter.pdf" value={form.authorization_reference} onChange={set('authorization_reference')} className="w-full" />
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
-            <span className="mb-1 block uppercase tracking-wide">Hosting environment</span>
+            <span className="mb-1.5 block">Hosting environment <span className="font-normal text-text-muted">(optional)</span></span>
             <input maxLength={200} placeholder="Docker / local" value={form.hosting_environment} onChange={set('hosting_environment')} className="w-full" />
           </label>
           <label className="block">
-            <span className="mb-1 block uppercase tracking-wide">Description</span>
+            <span className="mb-1.5 block">Description <span className="font-normal text-text-muted">(optional)</span></span>
             <input maxLength={5000} placeholder="Short description" value={form.description} onChange={set('description')} className="w-full" />
           </label>
         </div>
         <fieldset>
-          <legend className="mb-1 block uppercase tracking-wide">Categories</legend>
-          <div className="flex flex-wrap gap-x-3 gap-y-1">
+          <legend className="mb-2 block text-[12px] font-medium text-text-secondary">Test categories</legend>
+          <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
             {CATEGORIES.map((category) => (
-              <label key={category} className="inline-flex items-center gap-1.5">
+              <label key={category} className="inline-flex cursor-pointer items-center gap-2">
                 <input type="checkbox" checked={categories.includes(category)} onChange={() => toggleCategory(category)} />
-                <span className="text-text-secondary">{labelize(category)}</span>
+                <span className="text-[13px] text-text-primary">{labelize(category)}</span>
               </label>
             ))}
           </div>
@@ -158,43 +147,24 @@ function NewAssessmentModal({ onClose, onCreated }) {
 
 export default function Assessments() {
   const navigate = useNavigate()
-
-  const {
-    assessments,
-    loading,
-    error,
-    refresh,
-    selectAssessment,
-  } = useAssessments()
-
+  const { assessments, loading, error, refresh, selectAssessment } = useAssessments()
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
   const [showNew, setShowNew] = useState(false)
 
-  // Filter assessments
   const filtered = assessments.filter((assessment) => {
-    const matchSearch =
-      !search ||
-      assessment.name.toLowerCase().includes(search.toLowerCase())
-
-    const matchStatus =
-      statusFilter === 'All' ||
-      assessment.status === statusFilter
-
+    const matchSearch = !search || assessment.name.toLowerCase().includes(search.toLowerCase())
+    const matchStatus = statusFilter === 'All' || assessment.status === statusFilter
     return matchSearch && matchStatus
   })
 
-  // Format date
+  const { page, setPage, pageItems } = usePaged(filtered, PAGE_SIZE, `${search}|${statusFilter}`)
+
   const fmtDate = (value) => {
     if (!value) return '—'
-
-    return new Date(value).toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-    })
+    return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   }
 
-  // Handle newly created assessment
   const created = async (assessment) => {
     setShowNew(false)
     await refresh()
@@ -202,210 +172,101 @@ export default function Assessments() {
     navigate(`/assessments/${assessment.id}`)
   }
 
-  // Open assessment
-  const openAssessment = (assessment) => {
-    selectAssessment(assessment.id)
-    navigate(`/assessments/${assessment.id}`)
-  }
-
   return (
-    <div className="ui-page space-y-4">
+    <div className="ui-page space-y-5">
+      <PageHeader
+        title="Assessments"
+        description="Each assessment holds its own scope, scans, findings and reports."
+        actions={(
+          <button onClick={() => setShowNew(true)} data-variant="primary">
+            <Plus aria-hidden="true" /> New assessment
+          </button>
+        )}
+      />
 
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1>Assessments</h1>
-
-        <button
-          onClick={() => setShowNew(true)}
-          data-variant="primary"
-        >
-          <Plus className="h-3 w-3" />
-          New assessment
-        </button>
-      </div>
-
-      {/* Search and Filters */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="ui-search-wrapper">
-          <Search
-            className="ui-search-icon"
-            aria-hidden="true"
-          />
-
+        <div className="ui-search-wrapper w-full sm:w-64">
+          <Search className="ui-search-icon" aria-hidden="true" />
           <input
             type="search"
             placeholder="Search assessments"
+            aria-label="Search assessments"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            className="ui-search-input"
-            style={{ width: '192px' }}
+            className="ui-search-input w-full"
           />
         </div>
-
-        <div className="relative">
-          <select
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
-            className="appearance-none pr-6"
-            aria-label="Filter by status"
-          >
-            {STATUS_OPTS.map((status) => (
-              <option key={status} value={status}>
-                Status: {status === 'All' ? 'All' : labelize(status)}
-              </option>
-            ))}
-          </select>
-
-          <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-text-muted" />
-        </div>
+        <select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+          {STATUS_OPTS.map((status) => <option key={status} value={status}>{status === 'All' ? 'All statuses' : labelize(status)}</option>)}
+        </select>
       </div>
 
-      {/* Assessments Table */}
-      {loading ? (
-        <Spinner className="mt-12" />
-      ) : error ? (
-        <div className="ui-panel text-center text-text-secondary">
-          <p>{error}</p>
-
-          <button
-            onClick={refresh}
-            className="mt-2"
-            data-variant="outline"
+      {loading ? <Spinner className="mt-12" /> : error ? (
+        <div className="ui-card">
+          <EmptyState title="Couldn’t load assessments" action={<button onClick={refresh} data-variant="outline">Try again</button>}>
+            {error}
+          </EmptyState>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="ui-card">
+          <EmptyState
+            icon={ClipboardList}
+            title={assessments.length === 0 ? 'No assessments yet' : 'No assessments match'}
+            action={assessments.length === 0 && (
+              <button onClick={() => setShowNew(true)} data-variant="outline">
+                <Plus aria-hidden="true" /> New assessment
+              </button>
+            )}
           >
-            Retry
-          </button>
+            {assessments.length === 0
+              ? 'Create one to define scope and start testing.'
+              : 'Try a different search or status.'}
+          </EmptyState>
         </div>
       ) : (
-        <div className="ui-table-container w-full overflow-x-auto">
-          <table
-            className="ui-table w-full table-fixed"
-            style={{
-              width: '100%',
-              tableLayout: 'fixed',
-            }}
-          >
-            {/* Balanced Column Widths */}
-            <colgroup>
-              <col style={{ width: '22%' }} />
-              <col style={{ width: '24%' }} />
-              <col style={{ width: '16%' }} />
-              <col style={{ width: '21%' }} />
-              <col style={{ width: '17%' }} />
-            </colgroup>
-
-            {/* Table Headers */}
-            <thead>
-              <tr>
-                {['Name', 'Target', 'Status', 'Authorization', 'Created'].map(
-                  (heading) => (
-                    <th
-                      key={heading}
-                      style={{ textAlign: 'center' }}
-                    >
-                      {heading}
-                    </th>
-                  )
-                )}
+        <DataTable
+          tableClassName="table-fixed min-w-180"
+          footer={<Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />}
+        >
+          {/* Four equal columns so the gaps between them are even. */}
+          <colgroup><col className="w-1/4" /><col className="w-1/4" /><col className="w-1/4" /><col className="w-1/4" /></colgroup>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Status</th>
+              <th>Authorization</th>
+              <th>Created</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pageItems.map((assessment) => (
+              <tr
+                key={assessment.id}
+                className="cursor-pointer"
+                onClick={() => { selectAssessment(assessment.id); navigate(`/assessments/${assessment.id}`) }}
+              >
+                <td>
+                  <p className="truncate font-medium text-text-primary">{assessment.name}</p>
+                  <p className="truncate font-mono text-[12px] text-text-muted">{assessment.target_base_url ?? assessment.target_name}</p>
+                </td>
+                <td>
+                  <span className="ui-dot whitespace-nowrap" style={{ '--dot': STATUS_COLOR[assessment.status] }}>
+                    {labelize(assessment.status)}
+                  </span>
+                </td>
+                <td className="whitespace-nowrap">
+                  {assessment.authorization_confirmed
+                    ? <span className="ui-dot" style={{ '--dot': 'var(--color-success)' }}>Confirmed</span>
+                    : <span className="ui-dot text-warning" style={{ '--dot': 'var(--color-warning)' }}>Not confirmed</span>}
+                </td>
+                <td className="whitespace-nowrap tabular text-text-muted">{fmtDate(assessment.created_at)}</td>
               </tr>
-            </thead>
-
-            {/* Table Body */}
-            <tbody>
-              {filtered.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="py-10 text-text-muted"
-                    style={{ textAlign: 'center' }}
-                  >
-                    No assessments found.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((assessment) => (
-                  <tr
-                    key={assessment.id}
-                    className="cursor-pointer transition-colors"
-                    onClick={() => openAssessment(assessment)}
-                  >
-                    {/* Assessment Name */}
-                    <td
-                      className="px-4 py-2.5 font-semibold text-text-primary"
-                      style={{ textAlign: 'center' }}
-                    >
-                      {assessment.name}
-                    </td>
-
-                    {/* Target */}
-                    <td
-                      className="px-4 py-2.5 font-mono text-primary break-all"
-                      style={{ textAlign: 'center' }}
-                    >
-                      {assessment.target_base_url ?? assessment.target_name}
-                    </td>
-
-                    {/* Status */}
-                    <td
-                      className="px-4 py-2.5"
-                      style={{ textAlign: 'center' }}
-                    >
-                      <div className="flex justify-center">
-                        <span
-                          className={`ui-badge ${
-                            assessment.status === 'completed'
-                              ? 'ui-badge--success'
-                              : assessment.status === 'in_progress'
-                                ? 'ui-badge--info'
-                                : 'ui-badge--neutral'
-                          }`}
-                        >
-                          {labelize(assessment.status)}
-                        </span>
-                      </div>
-                    </td>
-
-                    {/* Authorization */}
-                    <td
-                      className="px-4 py-2.5"
-                      style={{ textAlign: 'center' }}
-                    >
-                      <div className="flex justify-center">
-                        <span
-                          className={`ui-badge ${
-                            assessment.authorization_confirmed
-                              ? 'ui-badge--success'
-                              : 'ui-badge--warning'
-                          }`}
-                        >
-                          {assessment.authorization_confirmed
-                            ? 'Confirmed'
-                            : 'Not confirmed'}
-                        </span>
-                      </div>
-                    </td>
-
-                    {/* Created Date */}
-                    <td
-                      className="px-4 py-2.5 text-text-muted"
-                      style={{ textAlign: 'center' }}
-                    >
-                      {fmtDate(assessment.created_at)}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+            ))}
+          </tbody>
+        </DataTable>
       )}
 
-      {/* New Assessment Modal */}
-      {showNew && (
-        <NewAssessmentModal
-          onClose={() => setShowNew(false)}
-          onCreated={created}
-        />
-      )}
+      {showNew && <NewAssessmentModal onClose={() => setShowNew(false)} onCreated={created} />}
     </div>
   )
 }

@@ -2,14 +2,14 @@ import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../context/AssessmentContext', () => ({
+vi.mock('../context/assessments', () => ({
   useAssessments: vi.fn(),
 }))
 vi.mock('../services/penpalApi', () => ({
   penpalApi: { dashboard: vi.fn(), findings: vi.fn() },
 }))
 
-import { useAssessments } from '../context/AssessmentContext'
+import { useAssessments } from '../context/assessments'
 import { penpalApi } from '../services/penpalApi'
 import Dashboard from './Dashboard'
 import Findings from './Findings'

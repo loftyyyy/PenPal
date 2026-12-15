@@ -1,105 +1,111 @@
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { RadialBarChart, RadialBar, PolarAngleAxis } from 'recharts'
+import {
+  OctagonAlert, TriangleAlert, CircleAlert, ArrowDownCircle, Info,
+  ArrowUpRight, Check, X, LoaderCircle, Radar, ListChecks, Clock,
+  ClipboardCheck, RotateCcw, Sparkles, FileText, Layers,
+} from 'lucide-react'
 import Spinner from '../components/common/Spinner'
-import { getErrorMessage } from '../utils/errors'
-import { useAssessments } from '../context/AssessmentContext'
+import PageHeader from '../components/common/PageHeader'
+import { Panel } from '../components/common/Card'
+import StatCard, { BarRow } from '../components/common/StatCard'
+import EmptyState, { NoAssessment } from '../components/common/EmptyState'
+import { SeverityLabel } from '../components/findings/FindingLabels'
+import { labelize, sourceLabel } from '../utils/findings'
+import { useAssessments } from '../context/assessments'
 import { penpalApi } from '../services/penpalApi'
+import useRequest from '../hooks/useRequest'
 
-const SEV_BAR_COLOR = {
-  critical: 'var(--color-severity-critical)',
-  high: 'var(--color-severity-high)',
-  medium: 'var(--color-severity-medium)',
-  low: 'var(--color-severity-low)',
-  info: 'var(--color-severity-info)',
+const SEV = {
+  critical: { label: 'Critical', color: 'var(--color-severity-critical)', icon: OctagonAlert },
+  high: { label: 'High', color: 'var(--color-severity-high)', icon: TriangleAlert },
+  medium: { label: 'Medium', color: 'var(--color-severity-medium)', icon: CircleAlert },
+  low: { label: 'Low', color: 'var(--color-severity-low)', icon: ArrowDownCircle },
+  info: { label: 'Info', color: 'var(--color-severity-info)', icon: Info },
 }
-const SEV_TEXT_COLOR = SEV_BAR_COLOR
-const SEV_DOT_COLOR = SEV_BAR_COLOR
-const SEV_LABEL = { critical: 'Critical', high: 'High', medium: 'Medium', low: 'Low', info: 'Info' }
-const SCAN_STATUS_COLOR = {
-  Completed: 'var(--color-success)',
-  Running: 'var(--color-info)',
-  Failed: 'var(--color-danger)',
+const SEV_ORDER = ['critical', 'high', 'medium', 'low', 'info']
+
+const VERIF = [
+  { key: 'pending', label: 'Pending', color: 'var(--color-info)' },
+  { key: 'confirmed', label: 'Confirmed', color: 'var(--color-success)' },
+  { key: 'false_positive', label: 'False positive', color: 'var(--color-text-muted)' },
+  { key: 'needs_retest', label: 'Needs retest', color: 'var(--color-severity-low)' },
+]
+
+const SCAN_STATUS = {
+  completed: { color: 'var(--color-success)', icon: Check },
+  running: { color: 'var(--color-info)', icon: LoaderCircle, spin: true },
+  queued: { color: 'var(--color-text-secondary)', icon: Clock },
+  failed: { color: 'var(--color-danger)', icon: X },
+  cancelled: { color: 'var(--color-text-muted)', icon: X },
 }
 
-function StatCard({ label, value, color }) {
+const rowHover = 'hover:bg-[color-mix(in_srgb,var(--color-text-primary)_6%,transparent)]'
+const focusRing = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-primary)'
+const RADIUS = { borderRadius: 14 }
+
+/* Dashboard tiles: the shared Panel with the dashboard's rounder corners. */
+function Card({ className = '', ...props }) {
+  return <Panel className={`flex flex-col ${className}`} style={RADIUS} {...props} />
+}
+
+/* Progress ring drawn with CSS, so it needs no chart library. */
+function Ring({ pct }) {
+  const value = Math.max(0, Math.min(100, Math.round(pct)))
   return (
-    <div className="ui-panel">
-      <p className="ui-caption uppercase tracking-[0.4px]">{label}</p>
-      <p className="ui-stat-value mt-1" style={{ color: color || 'var(--color-text-primary)' }}>{value}</p>
-    </div>
-  )
-}
-
-function SevBar({ label, value, max, sev }) {
-  const pct = max > 0 ? (value / max) * 100 : 0
-  return (
-    <div className="flex items-center gap-2">
-      <span className="w-12 text-[10px] font-medium" style={{ color: SEV_TEXT_COLOR[sev] }}>{label}</span>
-      <div className="h-[6px] flex-1 overflow-hidden" style={{ background: 'var(--color-border)', borderRadius: 'var(--radius-xs)' }}>
-        <div className="h-full" style={{ width: `${pct}%`, background: SEV_BAR_COLOR[sev], borderRadius: 'var(--radius-xs)' }}
-          role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={max} />
+    <div
+      className="relative grid h-26 w-26 shrink-0 place-items-center rounded-full"
+      style={{ background: `conic-gradient(var(--color-primary) ${value * 3.6}deg, var(--color-border) 0deg)` }}
+      role="img"
+      aria-label={`${value}% of findings analyzed by AI`}
+    >
+      <div className="grid h-21 w-21 place-items-center rounded-full bg-surface-elevated">
+        <span className="text-[18px] font-semibold tabular-nums text-text-primary">{value}%</span>
       </div>
     </div>
   )
 }
 
-function VerifBar({ label, value, max, color }) {
-  const pct = max > 0 ? (value / max) * 100 : 0
+/* One "needs attention" row: icon, label, count, link. Quiet when the count is 0. */
+function TodoRow({ icon: Icon, label, count, to, action }) {
+  const done = count === 0
   return (
-    <div className="flex items-center gap-2">
-      <span className="w-16 text-text-secondary">{label}</span>
-      <div className="h-[6px] flex-1 overflow-hidden" style={{ background: 'var(--color-border)', borderRadius: 'var(--radius-xs)' }}>
-        <div className="h-full" style={{ width: `${pct}%`, background: color, borderRadius: 'var(--radius-xs)' }} />
-      </div>
-    </div>
-  )
-}
-
-function AiDonut({ pct }) {
-  return (
-    <div className="relative flex items-center justify-center">
-      <RadialBarChart width={110} height={110} innerRadius="68%" outerRadius="100%"
-        data={[{ value: pct }]} startAngle={90} endAngle={-270}>
-        <PolarAngleAxis type="number" domain={[0, 100]} angleAxisId={0} tick={false} />
-        <RadialBar background={{ fill: 'var(--color-border)' }} dataKey="value" angleAxisId={0} fill="var(--color-primary)" cornerRadius={4} />
-      </RadialBarChart>
-      <span className="absolute text-[16px] font-bold text-text-primary">{pct}%</span>
-    </div>
+    <li>
+      <Link
+        to={to}
+        className={`group -mx-2.5 flex items-center gap-3 rounded-lg px-2.5 py-2 ${rowHover} ${focusRing}`}
+      >
+        <Icon size={16} aria-hidden="true" className="shrink-0 text-text-muted" />
+        <span className={`min-w-0 flex-1 truncate text-[13px] ${done ? 'text-text-muted' : 'text-text-primary'}`}>{label}</span>
+        <span className={`text-section-title font-semibold tabular-nums ${done ? 'text-text-muted' : 'text-text-primary'}`}>
+          {done ? 'None' : count}
+        </span>
+        {!done && (
+          <span className="hidden items-center gap-0.5 text-[12px] text-text-muted group-hover:text-text-primary sm:flex">
+            {action} <ArrowUpRight size={13} aria-hidden="true" />
+          </span>
+        )}
+      </Link>
+    </li>
   )
 }
 
 export default function Dashboard() {
   const { assessmentId, selectedAssessment, loading: assessmentsLoading } = useAssessments()
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    if (!assessmentId) {
-      setData(null)
-      setLoading(false)
-      return
-    }
-    setLoading(true)
-    setError('')
-    penpalApi.dashboard(assessmentId)
-      .then((r) => setData(r.data))
-      .catch((e) => setError(getErrorMessage(e)))
-      .finally(() => setLoading(false))
-  }, [assessmentId])
+  const { data = null, loading, error } = useRequest(
+    assessmentId ? `dashboard:${assessmentId}` : null,
+    () => penpalApi.dashboard(assessmentId).then((r) => r.data),
+  )
 
   if (assessmentsLoading) return <Spinner className="mt-16" />
-  if (!assessmentId) {
+  if (!assessmentId) return <NoAssessment />
+  if (loading) return <Spinner className="mt-16" />
+  if (error) {
     return (
-      <div className="ui-page ui-panel text-center text-text-secondary">
-        <p>No assessment selected.</p>
-        <Link to="/assessments" className="ui-button mt-3" data-variant="primary">Create or choose an assessment</Link>
+      <div className="ui-page">
+        <div className="ui-card"><EmptyState title="Couldn’t load the dashboard">{error}</EmptyState></div>
       </div>
     )
   }
-  if (loading) return <Spinner className="mt-16" />
-  if (error) return <div className="ui-page ui-panel text-center text-text-secondary">{error}</div>
   if (!data) return null
 
   const counts = data.severity_confirmed || {}
@@ -107,121 +113,142 @@ export default function Dashboard() {
   const verif = data.status_counts || {}
   const scans = data.scan_history || []
   const topFindings = data.top_confirmed_findings || []
+  const analyzed = data.ai_coverage?.analyzed ?? 0
   const aiPct = data.ai_coverage?.coverage_percent ?? 0
   const assessment = selectedAssessment ?? { id: assessmentId }
-  const maxSev = Math.max(...Object.values(counts), 1)
   const maxVerif = Math.max(...Object.values(verif), 1)
+  const share = (n) => (total > 0 ? (n / total) * 100 : 0)
+  const failedScans = scans.filter((s) => String(s.status).toLowerCase() === 'failed').length
+  const target = assessment.target_base_url ?? assessment.target_name
 
   return (
     <div className="ui-page space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="ui-caption mb-0.5">
-            Dashboard
-            {assessment && (
-              <> / <Link to={`/assessments/${assessment.id}`} className="text-primary hover:underline">{assessment.name}</Link></>
-            )}
-          </p>
-          <h1>{assessment?.name ?? 'Dashboard'}</h1>
-        </div>
-        {assessment && (
-          <div className="flex items-center gap-2">
-            <div className="ui-badge ui-badge--neutral">
-              Assessment: <span className="font-semibold text-text-primary">{assessment.short_name ?? assessment.name}</span>
-            </div>
-            <div className="ui-badge ui-badge--success">
-              <span className="h-1.5 w-1.5 rounded-full bg-success" />
-              Authorized · scope guard on
-            </div>
-          </div>
+      <PageHeader
+        title={assessment.name ?? 'Dashboard'}
+        description={[target, assessment.status && labelize(assessment.status)].filter(Boolean).join(' · ') || undefined}
+        actions={(
+          <>
+            <Link to="/findings" className="ui-button" data-variant="outline">View findings</Link>
+            <Link to="/reports" className="ui-button" data-variant="primary"><FileText aria-hidden="true" /> Reports</Link>
+          </>
         )}
+      />
+
+      {/* Headline numbers */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <StatCard minimal label="Total" value={total} color={null} icon={Layers} share={total > 0 ? 100 : 0}
+          to="/findings" ariaLabel={`Total: ${total}. View findings`} />
+        {SEV_ORDER.map((s) => (
+          <StatCard minimal key={s} label={SEV[s].label} value={counts[s] ?? 0} share={share(counts[s] ?? 0)}
+            color={SEV[s].color} icon={SEV[s].icon} to={`/findings?severity=${s}`}
+            ariaLabel={`${SEV[s].label}: ${counts[s] ?? 0}. View findings`} />
+        ))}
       </div>
 
-      {/* Stat cards */}
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        <StatCard label="Total" value={total} />
-        <StatCard label="Critical" value={counts.critical ?? 0} color="var(--color-severity-critical)" />
-        <StatCard label="High" value={counts.high ?? 0} color="var(--color-severity-high)" />
-        <StatCard label="Medium" value={counts.medium ?? 0} color="var(--color-severity-medium)" />
-        <StatCard label="Low" value={counts.low ?? 0} color="var(--color-severity-low)" />
-        <StatCard label="Info" value={counts.info ?? 0} color="var(--color-severity-info)" />
-      </div>
-
-      {/* Middle row */}
+      {/* What to do next */}
       <div className="grid gap-3 lg:grid-cols-3">
-        <div className="ui-panel">
-          <p className="ui-section-heading mb-3">Severity · Tool/AI-suggested for unverified</p>
-          <div className="space-y-2.5">
-            {['critical', 'high', 'medium', 'low', 'info'].map((s) => (
-              <SevBar key={s} label={SEV_LABEL[s]} value={counts[s] ?? 0} max={maxSev} sev={s} />
-            ))}
-          </div>
-        </div>
+        <Card title="Needs attention" hint="Work left before the report is final.">
+          <ul>
+            <TodoRow icon={ClipboardCheck} label="Waiting for review"
+              count={verif.pending ?? 0} to="/findings?status=pending" action="Review" />
+            <TodoRow icon={RotateCcw} label="Need a retest"
+              count={verif.needs_retest ?? 0} to="/findings?status=needs_retest" action="Retest" />
+            <TodoRow icon={Sparkles} label="Not analyzed by AI"
+              count={Math.max(total - analyzed, 0)} to="/ai" action="Analyze" />
+            <TodoRow icon={X} label="Failed scans"
+              count={failedScans} to={`/assessments/${assessmentId}`} action="Open" />
+          </ul>
+        </Card>
 
-        <div className="ui-panel">
-          <p className="ui-section-heading mb-3">Verification Status</p>
-          <div className="space-y-2.5">
-            <VerifBar label="Pending"    value={verif.pending ?? 0}        max={maxVerif} color="var(--color-info)" />
-            <VerifBar label="Confirmed"  value={verif.confirmed ?? 0}      max={maxVerif} color="var(--color-success)" />
-            <VerifBar label="False pos." value={verif.false_positive ?? 0} max={maxVerif} color="var(--color-text-muted)" />
-            <VerifBar label="Retest"     value={verif.needs_retest ?? 0}   max={maxVerif} color="var(--color-severity-low)" />
-          </div>
-        </div>
+        <Card title="Verification status" hint="Every finding, by review outcome.">
+          {VERIF.map((v) => (
+            <BarRow key={v.key} to={`/findings?status=${v.key}`} label={v.label}
+              value={verif[v.key] ?? 0} max={maxVerif} color="var(--color-text-muted)" />
+          ))}
+        </Card>
 
-        <div className="ui-panel flex flex-col items-center justify-center">
-          <p className="ui-section-heading mb-2">AI Coverage</p>
-          <AiDonut pct={aiPct} />
-          <p className="ui-caption mt-2">{data.ai_coverage?.analyzed ?? 0} of {total} analyzed</p>
-        </div>
+        <Card title="AI coverage" hint="Findings with at least one AI analysis.">
+          <div className="flex flex-1 items-center justify-center gap-5 py-2">
+            <Ring pct={aiPct} />
+            <div>
+              <div className="font-semibold tabular-nums text-text-primary" style={{ fontSize: 22, lineHeight: 1 }}>
+                {analyzed}
+                <span className="text-text-muted"> / {total}</span>
+              </div>
+              <p className="mt-1.5 text-[12px] text-text-secondary">findings analyzed</p>
+            </div>
+          </div>
+        </Card>
       </div>
 
-      {/* Bottom row */}
-      <div className="grid gap-3 lg:grid-cols-2">
-        <div className="ui-panel">
-          <p className="ui-section-heading mb-3">Scan History</p>
-          {scans.length === 0 ? (
-            <p className="text-text-secondary">No scans yet.</p>
-          ) : (
-            <div className="space-y-2">
-              {scans.map((scan, i) => (
-                <div key={i} className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[12px] font-semibold text-text-primary">{scan.tool}</span>
-                    <span className="text-text-secondary">{scan.profile}</span>
-                  </div>
-                  <span className="text-[11px] font-medium" style={{ color: SCAN_STATUS_COLOR[scan.status] ?? 'var(--color-text-secondary)' }}>
-                    {scan.status}{scan.duration_seconds != null && ` · ${scan.duration_seconds}s`}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="ui-panel">
-          <p className="ui-section-heading mb-3">Top Confirmed Findings</p>
+      {/* Detail lists */}
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <Card className="min-h-42.5" title="Top confirmed findings" hint="Highest severity first.">
           {topFindings.length === 0 ? (
-            <p className="text-text-secondary">No confirmed findings yet.</p>
+            <EmptyState icon={ListChecks}>No confirmed findings yet. Confirm one from the findings list.</EmptyState>
           ) : (
-            <div className="space-y-2">
+            <ul className="-mx-2.5">
               {topFindings.map((f, i) => (
-                <div key={i} className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: SEV_DOT_COLOR[f.final_severity] ?? 'var(--color-text-muted)' }} />
-                    <Link to={`/findings/${f.id}`} className="truncate text-text-primary hover:text-primary hover:underline">{f.title}</Link>
-                  </div>
-                  <span className="shrink-0 text-text-muted">{f.category}</span>
-                </div>
+                <li key={f.id ?? i}>
+                  <Link to={`/findings/${f.id}`}
+                    className={`group flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 ${rowHover} ${focusRing}`}>
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <SeverityLabel severity={f.final_severity} className="w-21 shrink-0 text-[12px]" />
+                      <span className="truncate text-[13px] text-text-primary">{f.title}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-text-muted">
+                      {labelize(f.category)}
+                      <ArrowUpRight size={14} className="opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" />
+                    </span>
+                  </Link>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
-        </div>
+        </Card>
+
+        <Card className="min-h-42.5" title="Recent scans">
+          {scans.length === 0 ? (
+            <EmptyState icon={Radar}>No scans yet. Run one from the assessment page.</EmptyState>
+          ) : (
+            <ul>
+              {scans.map((scan, i) => {
+                const key = String(scan.status).toLowerCase()
+                const st = SCAN_STATUS[key] ?? { color: 'var(--color-text-secondary)', icon: Info }
+                return (
+                  <li key={scan.id ?? i} className="flex items-center justify-between gap-3 py-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <st.icon size={16} aria-hidden="true" className={`shrink-0 text-text-muted ${st.spin ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+                      <div className="min-w-0">
+                        <p className="truncate text-[13px] font-semibold text-text-primary">{sourceLabel(String(scan.tool).toLowerCase())}</p>
+                        <p className="truncate text-[12px] text-text-secondary">{labelize(scan.profile)}</p>
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="ui-dot justify-end text-[12px] text-text-secondary" style={{ '--dot': st.color }}>{labelize(key)}</p>
+                      {scan.duration_seconds != null && (
+                        <p className="text-[12px] tabular-nums text-text-muted">{formatDuration(scan.duration_seconds)}</p>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </Card>
       </div>
 
-      <p className="ui-caption">
-        Last updated {data.last_updated_at ? new Date(data.last_updated_at).toLocaleString() : '—'}
+      <p className="flex items-center justify-end gap-1.5 text-[12px] text-text-muted">
+        <Clock size={13} aria-hidden="true" />
+        Updated {data.last_updated_at ? new Date(data.last_updated_at).toLocaleString() : 'never'}
       </p>
     </div>
   )
+}
+
+function formatDuration(seconds) {
+  const s = Math.round(Number(seconds))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  return s % 60 ? `${m}m ${s % 60}s` : `${m}m`
 }

@@ -1,43 +1,57 @@
-
-import { useEffect, useState } from 'react'
-import { Plus, UserCog, UserPlus } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { KeyRound, Pencil, Search, UserCheck, UserPlus, UserX } from 'lucide-react'
 import Modal from '../components/common/Modal'
 import Spinner from '../components/common/Spinner'
+import PageHeader from '../components/common/PageHeader'
+import DataTable from '../components/common/DataTable'
+import Pagination from '../components/common/Pagination'
+import usePaged from '../hooks/usePaged'
+import UserDrawer from '../components/users/UserDrawer'
+import StatusConfirmModal from '../components/users/StatusConfirmModal'
+import { CopyLink, GenerateLink, PasswordInput } from '../components/users/PasswordInput'
+import { MIN_PASSWORD_LENGTH, ROLES, formatDate, roleLabel } from '../components/users/userUtils'
+import { useAuth } from '../context/auth'
 import { getErrorMessage } from '../utils/errors'
 import { penpalApi } from '../services/penpalApi'
 
-const ROLES = ['assessor', 'admin']
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
-const inputCls = 'w-full'
+const TABS = [
+  { key: 'all', label: 'All', match: () => true },
+  { key: 'active', label: 'Active', match: (u) => u.is_active },
+  { key: 'admin', label: 'Admins', match: (u) => u.role === 'admin' },
+  { key: 'inactive', label: 'Deactivated', match: (u) => !u.is_active },
+]
 
 function AddUserModal({ onClose, onCreated }) {
-  const [form, setForm] = useState({
-    full_name: '',
-    email: '',
-    password: '',
-    role: 'assessor',
-  })
-
+  const [form, setForm] = useState({ full_name: '', email: '', password: '', role: 'assessor' })
+  const [attempted, setAttempted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }))
 
-  const set = (key) => (event) =>
-    setForm((current) => ({
-      ...current,
-      [key]: event.target.value,
-    }))
+  const errors = {
+    full_name: !form.full_name.trim() && 'Enter a name.',
+    email: !EMAIL_RE.test(form.email.trim()) && 'Enter a valid email address.',
+    password: form.password.length < MIN_PASSWORD_LENGTH && `At least ${MIN_PASSWORD_LENGTH} characters.`,
+  }
+  const show = (k) => attempted && errors[k]
 
-  const handleSubmit = async (event) => {
-    event.preventDefault()
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    setAttempted(true)
+    if (Object.values(errors).some(Boolean)) return
     setError('')
     setSubmitting(true)
-
     try {
-      const { data } = await penpalApi.createUser(form)
+      const { data } = await penpalApi.createUser({
+        ...form,
+        full_name: form.full_name.trim(),
+        email: form.email.trim(),
+      })
       onCreated(data)
     } catch (err) {
       setError(getErrorMessage(err))
-    } finally {
       setSubmitting(false)
     }
   }
@@ -47,8 +61,7 @@ function AddUserModal({ onClose, onCreated }) {
       open
       onClose={onClose}
       size="md"
-      icon={<UserPlus className="h-4 w-4" aria-hidden="true" />}
-      eyebrow={<span className="ui-badge ui-badge--info">User management</span>}
+      showToneAccent={false}
       title="Add user"
       footer={(
         <>
@@ -59,324 +72,284 @@ function AddUserModal({ onClose, onCreated }) {
         </>
       )}
     >
-      {error && (
-        <p className="ui-alert ui-alert--danger mb-3">
-          {error}
-        </p>
-      )}
-      <form id="add-user-form" onSubmit={handleSubmit} className="space-y-3">
-        {[
-          { key: 'full_name', label: 'Full name', placeholder: 'Jane Smith', type: 'text' },
-          { key: 'email', label: 'Email', placeholder: 'jane@example.com', type: 'email' },
-          { key: 'password', label: 'Password', placeholder: 'Minimum 12 characters', type: 'password' },
-        ].map(({ key, label, placeholder, type }) => (
-          <div key={key}>
-            <label className="mb-1 block uppercase tracking-wide">{label}</label>
-            <input required type={type} placeholder={placeholder} value={form[key]} onChange={set(key)} className={inputCls} />
-          </div>
-        ))}
+      {error && <p role="alert" className="mb-3 text-danger">{error}</p>}
+      <form id="add-user-form" onSubmit={handleSubmit} noValidate className="space-y-3.5">
         <div>
-          <label className="mb-1 block uppercase tracking-wide">Role</label>
-          <select value={form.role} onChange={set('role')} className={inputCls}>
-            {ROLES.map((r) => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
+          <label htmlFor="new-name" className="mb-1 block">Full name</label>
+          <input
+            id="new-name"
+            autoFocus
+            value={form.full_name}
+            onChange={(e) => set('full_name')(e.target.value)}
+            aria-invalid={!!show('full_name') || undefined}
+            className="w-full"
+          />
+          {show('full_name') && <p className="mt-1 text-danger">{errors.full_name}</p>}
+        </div>
+
+        <div>
+          <label htmlFor="new-email" className="mb-1 block">Email</label>
+          <input
+            id="new-email"
+            type="email"
+            value={form.email}
+            onChange={(e) => set('email')(e.target.value)}
+            aria-invalid={!!show('email') || undefined}
+            className="w-full"
+          />
+          {show('email') && <p className="mt-1 text-danger">{errors.email}</p>}
+        </div>
+
+        <div>
+          <label htmlFor="new-role" className="mb-1 block">Role</label>
+          <select id="new-role" value={form.role} onChange={(e) => set('role')(e.target.value)} className="w-full">
+            {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
           </select>
+        </div>
+
+        <div>
+          <div className="mb-1 flex items-baseline justify-between">
+            <label htmlFor="new-password">Temporary password</label>
+            <span className="flex gap-3">
+              <GenerateLink onGenerate={set('password')} />
+              {form.password && <CopyLink text={form.password} />}
+            </span>
+          </div>
+          <PasswordInput
+            id="new-password"
+            value={form.password}
+            onChange={set('password')}
+            invalid={!!show('password')}
+            describedBy="new-password-hint"
+          />
+          <p id="new-password-hint" className={`mt-1 ${show('password') ? 'text-danger' : 'text-text-muted'}`}>
+            At least {MIN_PASSWORD_LENGTH} characters. Share it with them yourself — no email is sent.
+          </p>
         </div>
       </form>
     </Modal>
   )
 }
 
-function EditRoleModal({ user, onClose, onSaved }) {
-  const [role, setRole] = useState(user.role)
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
-
-  const save = async () => {
-    setError('')
-    setSubmitting(true)
-
-    try {
-      const { data } = await penpalApi.updateUser(user.id, { role })
-      onSaved(data)
-    } catch (e) {
-      setError(getErrorMessage(e))
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
+function Toast({ message, onDismiss }) {
+  useEffect(() => {
+    const t = setTimeout(onDismiss, 4000)
+    return () => clearTimeout(t)
+  }, [message, onDismiss])
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/70" onClick={onClose} aria-hidden="true" />
-      <div className="ui-panel relative z-10 w-full max-w-xs">
-        <h2 className="mb-3 text-[13px] font-semibold text-text-primary">Edit role — {user.full_name}</h2>
-        <select value={role} onChange={(e) => setRole(e.target.value)} className={`${inputCls} mb-4`}>
-          {ROLES.map((r) => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
-        </select>
-        <div className="flex justify-end gap-2">
-          <button onClick={onClose} data-variant="outline">Cancel</button>
-          <button onClick={save} disabled={submitting} data-variant="primary">
-            {submitting ? 'Saving…' : 'Save'}
-          </button>
-        </>
-      )}
-    >
-      {error && (
-        <p className="ui-alert ui-alert--danger mb-3">
-          {error}
-        </p>
-      )}
-      <select value={role} onChange={(e) => setRole(e.target.value)} className={inputCls}>
-        {ROLES.map((r) => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
-      </select>
-    </Modal>
+    <div role="status" className="ui-toast">
+      {message}
+    </div>
   )
 }
 
 export default function Users() {
+  const { user: me } = useAuth()
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [tab, setTab] = useState('all')
+  const [query, setQuery] = useState('')
   const [showAdd, setShowAdd] = useState(false)
-  const [editUser, setEditUser] = useState(null)
+  const [drawer, setDrawer] = useState(null) // { id, focus }
+  const [statusTarget, setStatusTarget] = useState(null)
+  const [toast, setToast] = useState('')
 
-  // Load users
   useEffect(() => {
     penpalApi.users()
-      .then((response) => {
-        setUsers(response.data?.items ?? [])
-      })
-      .catch((e) => {
-        setError(getErrorMessage(e))
-      })
-      .finally(() => {
-        setLoading(false)
-      })
+      .then((r) => setUsers(r.data?.items ?? []))
+      .catch((e) => setError(getErrorMessage(e)))
+      .finally(() => setLoading(false))
   }, [])
 
-  // Toggle user status
-  const toggleActive = async (user) => {
-    try {
-      const { data } = await penpalApi.updateUser(user.id, {
-        is_active: !user.is_active,
-      })
+  const counts = useMemo(
+    () => Object.fromEntries(TABS.map((t) => [t.key, users.filter(t.match).length])),
+    [users],
+  )
 
-      setUsers((previous) =>
-        previous.map((u) => (u.id === data.id ? data : u))
-      )
-    } catch (e) {
-      alert(getErrorMessage(e))
-    }
-  }
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const match = TABS.find((t) => t.key === tab).match
+    return users
+      .filter(match)
+      .filter((u) => !q || u.full_name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q))
+  }, [users, tab, query])
 
-  // Reset user password
-  const resetPassword = async (user) => {
-    const newPw = prompt(`Enter new password for ${user.full_name}:`)
+  const { page, setPage, pageItems, pageSize } = usePaged(visible, 10, `${tab}|${query}`)
 
-    if (!newPw) return
-
-    try {
-      await penpalApi.updateUser(user.id, {
-        password: newPw,
-      })
-
-      alert('Password reset successfully.')
-    } catch (e) {
-      alert(getErrorMessage(e))
-    }
-  }
-
-  // Add user to list
-  const handleCreated = (user) => {
-    setUsers((previous) => [...previous, user])
-    setShowAdd(false)
-  }
-
-  // Update user in list
-  const handleSaved = (updatedUser) => {
-    setUsers((previous) =>
-      previous.map((user) =>
-        user.id === updatedUser.id ? updatedUser : user
-      )
-    )
-
-    setEditUser(null)
-  }
+  const replaceUser = useCallback((u) => setUsers((p) => p.map((x) => (x.id === u.id ? u : x))), [])
+  const closeDrawer = useCallback(() => setDrawer(null), [])
+  const dismissToast = useCallback(() => setToast(''), [])
+  const drawerUser = drawer && users.find((u) => u.id === drawer.id)
 
   return (
-    <div className="ui-page space-y-4">
+    <div className="ui-page space-y-5">
+      <PageHeader
+        title="Users"
+        description="Who can sign in, and what they can do."
+        actions={(
+          <button onClick={() => setShowAdd(true)} data-variant="primary">
+            <UserPlus aria-hidden="true" /> Add user
+          </button>
+        )}
+      />
 
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <h1>User management</h1>
-
-          <span className="ui-badge ui-badge--neutral">
-            Admin only
-          </span>
-        </div>
-
-        <button
-          onClick={() => setShowAdd(true)}
-          data-variant="primary"
-        >
-          <Plus className="h-3 w-3" />
-          Add user
-        </button>
-      </div>
-
-      {/* Users Table */}
       {loading ? (
         <Spinner className="mt-12" />
       ) : error ? (
-        <div className="ui-panel text-center text-text-secondary">
-          {error}
-        </div>
+        <p className="ui-panel text-text-secondary">{error}</p>
       ) : (
-        <div className="ui-table-container w-full overflow-x-auto">
-          <table
-            className="ui-table w-full table-fixed"
-            style={{
-              width: '100%',
-              tableLayout: 'fixed',
-            }}
-          >
-            {/* Balanced Column Widths */}
-            <colgroup>
-              <col style={{ width: '30%' }} />
-              <col style={{ width: '15%' }} />
-              <col style={{ width: '15%' }} />
-              <col style={{ width: '40%' }} />
-            </colgroup>
+        <div>
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border">
+            <nav className="ui-tabs" aria-label="Filter users">
+              {TABS.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  aria-current={tab === t.key ? 'true' : undefined}
+                  onClick={() => setTab(t.key)}
+                >
+                  {t.label}
+                  <span className="ui-tabs-count">{counts[t.key]}</span>
+                </button>
+              ))}
+            </nav>
+            <div className="relative mb-2 w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search name or email"
+                aria-label="Search users"
+                className="w-full"
+                style={{ paddingLeft: 30 }}
+              />
+            </div>
+          </div>
 
-            {/* Table Headers */}
+          <DataTable className="mt-3" tableClassName="ui-users-table" footer={<Pagination page={page} pageSize={pageSize} total={visible.length} onPageChange={setPage} />}>
             <thead>
               <tr>
-                <th style={{ textAlign: 'center' }}>User</th>
-                <th style={{ textAlign: 'center' }}>Role</th>
-                <th style={{ textAlign: 'center' }}>Status</th>
-                <th style={{ textAlign: 'center' }}>Actions</th>
+                <th>Name</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Added</th>
+                <th>Actions</th>
               </tr>
             </thead>
-
-            {/* Table Body */}
             <tbody>
-              {users.length === 0 ? (
+              {visible.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={4}
-                    className="py-10 text-text-muted"
-                    style={{ textAlign: 'center' }}
-                  >
-                    No users found.
+                  <td colSpan={5} className="py-8 text-center text-text-muted">
+                    {query ? `No users match “${query.trim()}”.` : 'No users here.'}
                   </td>
                 </tr>
               ) : (
-                users.map((u) => (
-                  <tr key={u.id}>
-
-                    {/* User Information */}
-                    <td
-                      className="px-4 py-3"
-                      style={{ textAlign: 'center' }}
-                    >
-                      <div className="flex flex-col items-center">
-                        <p className="font-semibold leading-tight text-text-primary">
-                          {u.full_name}
-                        </p>
-
-                        <p className="mt-0.5 break-all leading-tight text-primary">
-                          {u.email}
-                        </p>
-                      </div>
-                    </td>
-
-                    {/* User Role */}
-                    <td
-                      className="text-text-secondary"
-                      style={{ textAlign: 'center' }}
-                    >
-                      {u.role}
-                    </td>
-
-                    {/* User Status */}
-                    <td style={{ textAlign: 'center' }}>
-                      <div className="flex justify-center">
-                        <span
-                          className={`ui-badge ${
-                            u.is_active
-                              ? 'ui-badge--success'
-                              : 'ui-badge--neutral'
-                          }`}
-                        >
-                          {u.is_active ? 'Active' : 'Inactive'}
-                        </span>
-                      </div>
-                    </td>
-
-                    {/* User Actions */}
-                    <td className="px-4 py-3">
-                      <div className="mx-auto grid w-fit grid-cols-[100px_120px] items-center gap-x-[-4px]">
-
-                        {/* Edit Role - Fixed Position */}
-                        <div className="flex justify-center pr-0">
-                          <button
-                            onClick={() => setEditUser(u)}
-                            data-variant="ghost"
-                            className="whitespace-nowrap"
-                          >
-                            Edit role
-                          </button>
-                        </div>
-
-                        {/* Secondary Action - Fixed Position */}
-                        <div className="flex justify-center pl-0">
-                          {u.role === 'admin' ? (
-                            <button
-                              onClick={() => resetPassword(u)}
-                              data-variant="ghost"
-                              className="whitespace-nowrap"
-                            >
-                              Reset password
+                pageItems.map((u) => {
+                  const isSelf = me?.id === u.id
+                  return (
+                    <tr key={u.id} data-inactive={!u.is_active || undefined}>
+                      <td>
+                        <div className="inline-flex max-w-full items-center">
+                          <div className="min-w-0 text-center">
+                            <button type="button" className="ui-user-link" onClick={() => setDrawer({ id: u.id })}>
+                              {u.full_name}
                             </button>
+                            {isSelf && <span className="ml-1.5 text-text-muted">(you)</span>}
+                            <p className="truncate text-[12px] text-text-muted">{u.email}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="text-text-secondary">{roleLabel(u.role)}</td>
+                      <td>
+                        <span className="ui-dot" style={{ '--dot': u.is_active ? 'var(--color-success)' : 'var(--color-text-muted)' }}>
+                          {u.is_active ? 'Active' : 'Deactivated'}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap text-text-muted">{formatDate(u.created_at)}</td>
+                      <td className="whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            className="ui-icon-button"
+                            data-variant="ghost"
+                            onClick={() => setDrawer({ id: u.id })}
+                            aria-label={`Edit ${u.full_name}`}
+                            title="Edit"
+                          >
+                            <Pencil aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className="ui-icon-button"
+                            data-variant="ghost"
+                            onClick={() => setDrawer({ id: u.id, focus: 'password' })}
+                            aria-label={`Reset password for ${u.full_name}`}
+                            title="Reset password"
+                          >
+                            <KeyRound aria-hidden="true" />
+                          </button>
+                          {isSelf ? (
+                            // Keeps the icons in the same columns on every row.
+                            <span className="inline-block w-8" aria-hidden="true" />
                           ) : (
                             <button
-                              onClick={() => toggleActive(u)}
-                              data-variant={u.is_active ? 'danger' : 'outline'}
-                              className="whitespace-nowrap"
+                              type="button"
+                              className={`ui-icon-button ${u.is_active ? 'ui-danger-text' : ''}`}
+                              data-variant="ghost"
+                              onClick={() => setStatusTarget(u)}
+                              aria-label={`${u.is_active ? 'Deactivate' : 'Activate'} ${u.full_name}`}
+                              title={u.is_active ? 'Deactivate' : 'Activate'}
                             >
-                              {u.is_active ? 'Deactivate' : 'Activate'}
+                              {u.is_active ? <UserX aria-hidden="true" /> : <UserCheck aria-hidden="true" />}
                             </button>
                           )}
                         </div>
-
-                      </div>
-                    </td>
-
-                  </tr>
-                ))
+                      </td>
+                    </tr>
+                  )
+                })
               )}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       )}
 
-      {/* Add User Modal */}
       {showAdd && (
         <AddUserModal
           onClose={() => setShowAdd(false)}
-          onCreated={handleCreated}
+          onCreated={(u) => {
+            setUsers((p) => [...p, u])
+            setShowAdd(false)
+            setToast(`Added ${u.full_name}.`)
+          }}
         />
       )}
-
-      {/* Edit Role Modal */}
-      {editUser && (
-        <EditRoleModal
-          user={editUser}
-          onClose={() => setEditUser(null)}
-          onSaved={handleSaved}
+      {drawerUser && (
+        <UserDrawer
+          key={drawerUser.id}
+          user={drawerUser}
+          isSelf={me?.id === drawerUser.id}
+          focus={drawer.focus}
+          covered={!!statusTarget}
+          onClose={closeDrawer}
+          onUpdated={replaceUser}
+          onRequestStatus={setStatusTarget}
         />
       )}
+      {statusTarget && (
+        <StatusConfirmModal
+          user={statusTarget}
+          onClose={() => setStatusTarget(null)}
+          onDone={(u) => {
+            replaceUser(u)
+            setStatusTarget(null)
+            setToast(`${u.full_name} was ${u.is_active ? 'activated' : 'deactivated'}.`)
+          }}
+        />
+      )}
+      {toast && <Toast message={toast} onDismiss={dismissToast} />}
     </div>
   )
 }

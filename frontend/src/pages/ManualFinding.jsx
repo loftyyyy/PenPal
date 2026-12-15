@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import Spinner from '../components/common/Spinner'
+import PageHeader from '../components/common/PageHeader'
+import { NoAssessment } from '../components/common/EmptyState'
 import { getErrorMessage } from '../utils/errors'
-import { useAssessments } from '../context/AssessmentContext'
+import { useAssessments } from '../context/assessments'
 import { penpalApi } from '../services/penpalApi'
 import { labelize } from '../utils/findings'
 
@@ -64,77 +66,78 @@ export default function ManualFinding() {
   }
 
   if (assessmentsLoading) return <Spinner className="mt-16" />
-  if (!assessmentId) {
-    return (
-      <div className="ui-page ui-panel text-center text-text-secondary">
-        <p>No assessment selected.</p>
-        <Link to="/assessments" className="ui-button mt-3" data-variant="primary">Choose an assessment</Link>
-      </div>
-    )
-  }
+  if (!assessmentId) return <NoAssessment />
 
   return (
-    <div className="ui-page mx-auto max-w-2xl space-y-4">
-      <div>
-        <p className="ui-caption mb-1">
-          <Link to="/findings" className="hover:text-primary">Findings</Link> / New
-        </p>
-        <h1>Manual finding</h1>
-        <p className="ui-caption mt-0.5">{selectedAssessment?.name}</p>
-      </div>
+    <div className="ui-page mx-auto max-w-3xl space-y-6">
+      <PageHeader
+        crumbs={[{ label: 'Findings', to: '/findings' }, { label: 'New' }]}
+        title="Add a finding"
+        description={`Record something you found by hand in ${selectedAssessment?.name ?? 'this assessment'}. It starts as pending until verified.`}
+      />
 
-      {error && <div className="ui-alert ui-alert--danger">{error}</div>}
+      {error && <div role="alert" className="ui-alert ui-alert--danger text-danger">{error}</div>}
 
-      <form onSubmit={handleSubmit} className="ui-panel space-y-4">
-        <label className="block">
-          <span className="mb-1 block">Title *</span>
-          <input required maxLength={500} value={form.title} onChange={set('title')} placeholder="Staff can open user management" className="w-full" />
-        </label>
+      <form onSubmit={handleSubmit} className="ui-card">
+        <section className="space-y-4 p-5">
+          <h2 className="ui-section-heading">What you found</h2>
+          <label className="block">
+            <span className="mb-1.5 block">Title</span>
+            <input required maxLength={500} value={form.title} onChange={set('title')} placeholder="Staff can open user management" className="w-full" />
+          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block">Initial severity</span>
+              <select required value={form.severity} onChange={set('severity')} className="w-full">
+                {SEV_OPTS.map((severity) => <option key={severity} value={severity}>{labelize(severity)}</option>)}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block">Category</span>
+              <select value={form.category} onChange={set('category')} className="w-full">
+                {CAT_OPTS.map((category) => <option key={category} value={category}>{labelize(category)}</option>)}
+              </select>
+            </label>
+          </div>
+          <label className="block">
+            <span className="mb-1.5 block">Description <span className="font-normal text-text-muted">(optional)</span></span>
+            <textarea rows={5} maxLength={10000} value={form.description} onChange={set('description')} placeholder="What you saw, how you reproduced it, and why it matters." className="w-full" />
+          </label>
+        </section>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <section className="space-y-4 border-t border-border p-5">
+          <h2 className="ui-section-heading">Where it happens</h2>
           <label className="block">
-            <span className="mb-1 block">Tool severity *</span>
-            <select required value={form.severity} onChange={set('severity')} className="w-full">
-              {SEV_OPTS.map((severity) => <option key={severity} value={severity}>{labelize(severity)}</option>)}
-            </select>
+            <span className="mb-1.5 block">Affected URL <span className="font-normal text-text-muted">(optional)</span></span>
+            <input maxLength={2048} value={form.affected_url} onChange={set('affected_url')} placeholder="/account/edit?id=2" className="w-full font-mono" />
           </label>
-          <label className="block">
-            <span className="mb-1 block">Category</span>
-            <select value={form.category} onChange={set('category')} className="w-full">
-              {CAT_OPTS.map((category) => <option key={category} value={category}>{labelize(category)}</option>)}
-            </select>
-          </label>
-        </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block">HTTP method <span className="font-normal text-text-muted">(optional)</span></span>
+              <input maxLength={20} value={form.http_method} onChange={set('http_method')} placeholder="GET" className="w-full font-mono" />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block">Parameter <span className="font-normal text-text-muted">(optional)</span></span>
+              <input maxLength={200} value={form.parameter} onChange={set('parameter')} placeholder="id" className="w-full font-mono" />
+            </label>
+          </div>
+        </section>
 
-        <label className="block">
-          <span className="mb-1 block">Description</span>
-          <textarea rows={4} maxLength={10000} value={form.description} onChange={set('description')} placeholder="What was found and how it was found." className="w-full" />
-        </label>
+        <section className="space-y-4 border-t border-border p-5">
+          <h2 className="ui-section-heading">Classification</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block">CWE <span className="font-normal text-text-muted">(optional)</span></span>
+              <input maxLength={50} value={form.cwe} onChange={set('cwe')} placeholder="CWE-639" className="w-full" />
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block">OWASP category <span className="font-normal text-text-muted">(optional)</span></span>
+              <input maxLength={100} value={form.owasp_category} onChange={set('owasp_category')} placeholder="A01:2021 Broken Access Control" className="w-full" />
+            </label>
+          </div>
+        </section>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block">
-            <span className="mb-1 block">Affected URL</span>
-            <input maxLength={2048} value={form.affected_url} onChange={set('affected_url')} placeholder="/account/edit?id=2" className="w-full" />
-          </label>
-          <label className="block">
-            <span className="mb-1 block">HTTP method</span>
-            <input maxLength={20} value={form.http_method} onChange={set('http_method')} placeholder="GET" className="w-full" />
-          </label>
-          <label className="block">
-            <span className="mb-1 block">Parameter</span>
-            <input maxLength={200} value={form.parameter} onChange={set('parameter')} placeholder="id" className="w-full" />
-          </label>
-          <label className="block">
-            <span className="mb-1 block">CWE</span>
-            <input maxLength={50} value={form.cwe} onChange={set('cwe')} placeholder="CWE-639" className="w-full" />
-          </label>
-          <label className="block sm:col-span-2">
-            <span className="mb-1 block">OWASP category</span>
-            <input maxLength={100} value={form.owasp_category} onChange={set('owasp_category')} placeholder="A01:2021 Broken Access Control" className="w-full" />
-          </label>
-        </div>
-
-        <div className="flex justify-end gap-3 pt-2">
+        <div className="flex justify-end gap-2 border-t border-border px-5 py-3">
           <button type="button" onClick={() => navigate('/findings')} data-variant="outline">Cancel</button>
           <button type="submit" disabled={submitting} data-variant="primary">
             {submitting ? 'Saving…' : 'Save finding'}

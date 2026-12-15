@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronDown, RotateCw, Sparkles, X } from 'lucide-react'
+import { ChevronDown, Loader2, RotateCw, X } from 'lucide-react'
 import Spinner from '../components/common/Spinner'
+import { SeverityLabel } from '../components/findings/FindingLabels'
+import PageHeader from '../components/common/PageHeader'
+import StatGrid from '../components/common/StatGrid'
+import EmptyState, { NoAssessment } from '../components/common/EmptyState'
 import AiAnalysisOutput from '../components/findings/AiAnalysisOutput'
 import { getErrorMessage } from '../utils/errors'
-import { useAssessments } from '../context/AssessmentContext'
+import { useAssessments } from '../context/assessments'
 import { penpalApi } from '../services/penpalApi'
 import { labelize } from '../utils/findings'
 
@@ -61,6 +65,7 @@ export default function AiSummary() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const [bulkError, setBulkError] = useState('')
   const confirmedCount = verificationCounts.confirmed
   const selectedFinding = findings.find((finding) => finding.id === selectedFindingId)
 
@@ -132,7 +137,9 @@ export default function AiSummary() {
     }
   }
 
-  useEffect(() => { load({ displayStoredSummary: false }) }, [assessmentId]) // eslint-disable-line
+  // Reload when the assessment changes; load reads the latest state without re-running the effect.
+  const loadForAssessment = useEffectEvent(() => load({ displayStoredSummary: false }))
+  useEffect(() => { loadForAssessment() }, [assessmentId])
 
   useEffect(() => {
     let active = true
@@ -186,11 +193,12 @@ export default function AiSummary() {
 
   const runBulk = async () => {
     setBusy('bulk')
+    setBulkError('')
     try {
       await penpalApi.bulkAnalyze(assessmentId, { only_unanalyzed: true })
       await load()
     } catch (e) {
-      alert(getErrorMessage(e))
+      setBulkError(getErrorMessage(e))
     } finally {
       setBusy('')
     }
@@ -316,15 +324,8 @@ export default function AiSummary() {
   }
 
   if (assessmentsLoading || loading) return <Spinner className="mt-16" />
-  if (!assessmentId) {
-    return (
-      <div className="ui-page ui-panel text-center text-text-secondary">
-        <p>No assessment selected.</p>
-        <Link to="/assessments" className="ui-button mt-3" data-variant="primary">Choose an assessment</Link>
-      </div>
-    )
-  }
-  if (error) return <div className="ui-page ui-panel text-center text-text-secondary">{error}</div>
+  if (!assessmentId) return <NoAssessment />
+  if (error) return <div className="ui-page ui-card"><EmptyState title="Couldn’t load AI data">{error}</EmptyState></div>
 
   const latest = summary?.latest
   const job = status?.job
@@ -356,43 +357,41 @@ export default function AiSummary() {
     ?? '—'
 
   return (
-    <div className="ui-page space-y-4">
-      <div>
-        <h1>AI & summary</h1>
-        <p className="ui-caption mt-0.5">{selectedAssessment?.name}</p>
-      </div>
-
-      <div className="ui-panel">
-        <p className="ui-section-heading mb-3">AI coverage</p>
-        <div className="grid grid-cols-2 gap-2">
-          {[
-            ['Findings', status?.total_findings ?? 0],
-            ['Interpreted', status?.findings_with_interpretation ?? 0],
-            ['Remediation', status?.findings_with_remediation ?? 0],
-            ['Pending', status?.pending_findings ?? 0],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <p className="ui-caption">{label}</p>
-              <p className="text-text-primary">{value}</p>
-            </div>
-          ))}
-        </div>
-        {job && (
-          <p className="ui-caption mt-2">Job #{job.id}: {job.status} · {job.processed}/{job.total} processed · {job.failed} failed</p>
+    <div className="ui-page space-y-8">
+      <PageHeader
+        title="AI summary"
+        description="Advisory analysis of findings and a draft executive summary. A person reviews everything before it ships."
+        actions={(
+          <>
+            <button onClick={load} data-variant="ghost">Refresh</button>
+            <button onClick={runBulk} disabled={!!busy || job?.status === 'running'} data-variant="outline">
+              {busy === 'bulk' && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {busy === 'bulk' ? 'Queueing…' : 'Analyze unanalyzed'}
+            </button>
+          </>
         )}
-        <div className="mt-3 flex gap-2">
-          <button onClick={runBulk} disabled={!!busy || job?.status === 'running'} data-variant="primary">
-            {busy === 'bulk' ? 'Queueing…' : 'Analyze unanalyzed'}
-          </button>
-          <button onClick={load} data-variant="outline">Refresh</button>
-        </div>
+      />
+
+      <div className="space-y-2">
+        <StatGrid
+          items={[
+            { label: 'Findings', value: status?.total_findings ?? 0 },
+            { label: 'Interpreted', value: status?.findings_with_interpretation ?? 0 },
+            { label: 'With remediation', value: status?.findings_with_remediation ?? 0 },
+            { label: 'Not analyzed', value: status?.pending_findings ?? 0 },
+          ]}
+        />
+        {job && (
+          <p className="ui-caption">Bulk job #{job.id}: {labelize(job.status)} · {job.processed}/{job.total} processed · {job.failed} failed</p>
+        )}
+        {bulkError && <p role="alert" className="text-danger">{bulkError}</p>}
       </div>
 
       <section className="space-y-3" aria-labelledby="finding-analysis-heading">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 id="finding-analysis-heading" className="ui-section-heading">Finding analysis</h2>
-            <p className="ui-caption mt-1">Review scan interpretation and remediation suggestions by finding.</p>
+            <h2 id="finding-analysis-heading">Finding analysis</h2>
+            <p className="ui-caption mt-0.5">Pick a finding to see its interpretation and suggested fix. Use ↑ ↓ to move between findings.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -406,7 +405,6 @@ export default function AiSummary() {
               disabled={!selectedFindingId || selectedAnalysis?.status === 'loading'}
               data-variant="primary"
             >
-              <Sparkles className="h-3.5 w-3.5" />
               {selectedAnalysis?.status === 'loading'
                 ? 'Analyzing…'
                 : selectedAnalysis?.status === 'done'
@@ -417,13 +415,13 @@ export default function AiSummary() {
         </div>
 
         {findings.length === 0 ? (
-          <div className="ui-panel">
-            <p className="text-text-secondary">No findings are available for this assessment yet.</p>
+          <div className="ui-card">
+            <EmptyState title="No findings yet">Run a scan or add a finding, then come back to analyze it.</EmptyState>
           </div>
         ) : (
           <div className={`grid items-stretch gap-4 ${selectedFindingId ? 'min-[761px]:grid-cols-[minmax(260px,380px)_minmax(0,1fr)]' : 'grid-cols-1'}`}>
             <div
-              className={`ui-panel min-h-0 space-y-1 overflow-y-auto ${selectedFindingId ? 'max-[760px]:hidden' : ''}`}
+              className={`ui-card max-h-160 min-h-0 space-y-0.5 overflow-y-auto p-1.5 ${selectedFindingId ? 'max-[760px]:hidden' : ''}`}
               role="list"
               aria-label="Assessment findings"
             >
@@ -437,15 +435,15 @@ export default function AiSummary() {
                     aria-pressed={isSelected}
                     onClick={() => selectFinding(finding.id)}
                     data-variant={isSelected ? 'outline' : 'ghost'}
-                    className="h-auto w-full justify-start whitespace-normal text-left"
+                    className="h-auto w-full justify-start gap-3 whitespace-normal py-2.5 text-left"
                   >
-                    <span className="block min-w-0 flex-1">
+                    <span className="block min-w-0 flex-1 leading-[1.4]">
                       <span className="block truncate font-medium text-text-primary">{finding.title}</span>
-                      <span className="ui-caption mt-1 block">
+                      <span className="mt-1 block text-[12px] font-normal text-text-muted">
                         {labelize(finding.category)} · {labelize(finding.source)} · {labelize(finding.verification_status)}
                       </span>
                     </span>
-                    <span className="ui-badge ui-badge--neutral shrink-0">
+                    <span className="shrink-0 text-[12px] text-text-secondary">
                       {finding.ai_suggested_severity
                         ? `AI ${labelize(finding.ai_suggested_severity)}`
                         : finding.tool_severity
@@ -453,7 +451,7 @@ export default function AiSummary() {
                           : 'Unrated'}
                     </span>
                     {findingAnalysis?.status === 'done' && (
-                      <span className="ui-badge ui-badge--success shrink-0">Analyzed</span>
+                      <span className="ui-dot shrink-0" style={{ '--dot': 'var(--color-success)' }}>Analyzed</span>
                     )}
                   </button>
                 )
@@ -461,7 +459,7 @@ export default function AiSummary() {
             </div>
 
             {selectedFindingId && selectedFinding && (
-              <div className="ui-panel min-h-0 min-w-0 space-y-3" aria-label="Selected finding analysis">
+              <div className="ui-panel min-h-0 min-w-0 space-y-4" aria-label="Selected finding analysis">
                 <>
                   <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
                     <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">
@@ -496,14 +494,14 @@ export default function AiSummary() {
                     </button>
                   </div>
                   {selectedAnalysis.status === 'idle' && (
-                    <div className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-sm border border-dashed border-border p-4 text-center">
+                    <div className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-md border border-dashed border-border-strong p-6 text-center">
                       <p className="text-text-secondary">AI interpretation and remediation are generated on demand.</p>
                       <button
                         type="button"
                         onClick={() => analyzeFinding(selectedFinding.id)}
                         data-variant="primary"
                       >
-                        <Sparkles className="h-3.5 w-3.5" /> Analyze finding
+                        Analyze finding
                       </button>
                     </div>
                   )}
@@ -591,33 +589,33 @@ export default function AiSummary() {
         )}
       </section>
 
-      <section className="ui-panel space-y-3" aria-labelledby="assessment-summary-heading">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <section className="ui-card space-y-0" aria-labelledby="assessment-summary-heading">
+        <div className="flex flex-wrap items-start justify-between gap-3 px-5 pb-4 pt-5">
           <div>
-            <h2 id="assessment-summary-heading" className="ui-section-heading">Assessment summary</h2>
-            <p className="ui-caption mt-1">
+            <h2 id="assessment-summary-heading">Assessment summary</h2>
+            <p className="ui-caption mt-0.5">
               {latest ? `${latest.status} · ${latest.provider}/${latest.model}` : 'No draft yet'}
             </p>
           </div>
           {latest && (
             <button onClick={() => generate()} disabled={!!busy || confirmedCount === 0} data-variant="outline">
-              <RotateCw className="h-3.5 w-3.5" />
+              <RotateCw aria-hidden="true" />
               {busy === 'generate' ? 'Generating…' : 'Regenerate'}
             </button>
           )}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-          <div className="flex flex-wrap gap-2">
-            <span className="ui-badge ui-badge--success">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3">
+          <div className="flex flex-wrap gap-x-5 gap-y-1 text-[12px]">
+            <span className="ui-dot text-text-primary" style={{ '--dot': 'var(--color-success)' }}>
               {verificationCounts.confirmed} confirmed · included
             </span>
-            <span className="ui-badge ui-badge--neutral">
+            <span className="ui-dot text-text-muted">
               {verificationCounts.pending} pending · excluded
             </span>
-            <span className="ui-badge ui-badge--neutral">
+            <span className="ui-dot text-text-muted">
               {verificationCounts.false_positive} false positive · excluded
             </span>
-            <span className="ui-badge ui-badge--neutral">
+            <span className="ui-dot text-text-muted">
               {verificationCounts.needs_retest} needs retest · excluded
             </span>
           </div>
@@ -626,27 +624,25 @@ export default function AiSummary() {
             onClick={() => setShowIncludedFindings((current) => !current)}
             aria-expanded={showIncludedFindings}
             data-variant="ghost"
-            className="inline-flex items-center gap-1 text-primary"
+            className="inline-flex items-center gap-1"
           >
             Review findings
             <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showIncludedFindings ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>
         </div>
         {showIncludedFindings && (
-          <div className="space-y-2 border-t border-border pt-3" aria-label="Included confirmed findings">
+          <div className="space-y-2 border-t border-border px-5 py-4" aria-label="Included confirmed findings">
             {confirmedFindings.length > 0 ? confirmedFindings.map((finding) => (
               <Link
                 key={finding.id}
                 to={`/findings/${finding.id}`}
-                className="flex items-center justify-between gap-3 rounded-sm border border-border px-3 py-2 hover:bg-surface-elevated"
+                className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2 hover:bg-surface-hover"
               >
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-text-primary">{finding.title}</span>
                   <span className="ui-caption">{labelize(finding.category)}</span>
                 </span>
-                <span className={`ui-badge ui-badge--severity ui-badge--${finding.final_severity || 'info'}`}>
-                  {labelize(finding.final_severity || 'info')}
-                </span>
+                <SeverityLabel severity={finding.final_severity || 'info'} className="shrink-0" />
               </Link>
             )) : (
               <p className="text-text-secondary">No confirmed findings are available in the current list.</p>
@@ -674,7 +670,7 @@ export default function AiSummary() {
                 </button>
               </div>
             ) : (
-              <div className="flex min-h-40 flex-col items-center justify-center gap-4 rounded-sm border border-dashed border-border p-5 text-center">
+              <div className="flex min-h-40 flex-col items-center justify-center gap-4 rounded-md border border-dashed border-border-strong p-6 text-center">
                 <p className="text-text-secondary">
                   Generate an AI-assisted executive summary and key risks from the {confirmedCount} confirmed finding{confirmedCount === 1 ? '' : 's'}.
                 </p>
@@ -683,7 +679,7 @@ export default function AiSummary() {
                   disabled={confirmedCount === 0}
                   data-variant="primary"
                 >
-                  <Sparkles className="h-3.5 w-3.5" /> Generate draft
+                  Generate draft
                 </button>
               </div>
             )}
@@ -699,9 +695,9 @@ export default function AiSummary() {
               <div className="space-y-4 border-t border-border p-5">
                 <header className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="ui-section-heading">Executive summary &amp; key risks</h3>
-                  <span className={`ui-badge ui-badge--severity ui-badge--${overallRisk || 'info'}`}>
-                    Overall risk: {summaryRisk}
-                  </span>
+                  {overallRisk
+                    ? <SeverityLabel severity={overallRisk} prefix="Overall risk: " />
+                    : <span className="text-text-muted">Overall risk: {summaryRisk}</span>}
                 </header>
                 {summaryError && (
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -727,7 +723,7 @@ export default function AiSummary() {
                   value={text}
                   disabled={approved}
                   onChange={(event) => setText(event.target.value)}
-                  className="min-h-[340px] w-full"
+                  className="min-h-85 w-full"
                 />
                 {confirmRegenerate && !approved && (
                   <div className="ui-alert ui-alert--warning flex flex-wrap items-center justify-between gap-2">

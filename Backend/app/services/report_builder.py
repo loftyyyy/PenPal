@@ -40,7 +40,45 @@ _env = Environment(
     trim_blocks=True,
     lstrip_blocks=True,
 )
+
+
+def _fmt_dt(value: Any, fmt: str = "%d %b %Y, %H:%M UTC") -> str:
+    """Human-readable timestamp for the report; blank for missing values."""
+    if value is None or value == "":
+        return ""
+    if hasattr(value, "strftime"):
+        return value.strftime(fmt)
+    return str(value)
+
+
+_LABEL_OVERRIDES = {
+    "zap": "ZAP",
+    "nmap": "Nmap",
+    "whatweb": "WhatWeb",
+    "http_checks": "HTTP checks",
+    "url_prefix": "URL prefix",
+    "ip": "IP",
+    "cidr": "CIDR",
+    "http_exchange": "HTTP exchange",
+}
+
+
+def _label(value: Any) -> str:
+    """Turn enum values such as ``session_management`` into ``Session management``."""
+    if value is None:
+        return ""
+    raw = str(getattr(value, "value", value))
+    if raw in _LABEL_OVERRIDES:
+        return _LABEL_OVERRIDES[raw]
+    text = raw.replace("_", " ").strip()
+    return text[:1].upper() + text[1:]
+
+
+_env.filters["dt"] = _fmt_dt
+_env.filters["label"] = _label
 _template = _env.get_template("report.html.j2")
+
+SEVERITY_ORDER = ("critical", "high", "medium", "low", "info")
 
 PdfRenderer = Callable[[str, Path], None]
 
@@ -345,6 +383,32 @@ async def _build_context(
         (severity.capitalize(), severity_counts[severity])
         for severity in ("critical", "high", "medium", "low", "info")
     ]
+    verifier_ids = {f.verified_by for f in confirmed if f.verified_by is not None}
+    verifier_names: dict[int, str] = {}
+    if verifier_ids:
+        for row in (
+            await db.execute(
+                select(User.id, User.full_name, User.email).where(
+                    User.id.in_(verifier_ids)
+                )
+            )
+        ).all():
+            verifier_names[row.id] = row.full_name or row.email
+
+    highest = next(
+        (severity for severity in SEVERITY_ORDER if severity_counts[severity]),
+        None,
+    )
+    approved_risk = (
+        approved.overall_risk.value if approved and approved.overall_risk else None
+    )
+    overall_risk = approved_risk or highest or "none"
+    started = [scan.started_at for scan in scans if scan.started_at]
+    finished = [scan.finished_at for scan in scans if scan.finished_at]
+    scan_window = (
+        (min(started), max(finished or started)) if started else None
+    )
+
     summary_counts = {
         "confirmed": len(confirmed),
         **severity_counts,
@@ -395,6 +459,13 @@ async def _build_context(
         "redaction_summary": redaction_summary,
         "scan_history": scans,
         "summary_counts": summary_counts,
+        "verifier_names": verifier_names,
+        "overall_risk": overall_risk,
+        "overall_risk_from_summary": approved_risk is not None,
+        "severity_counts": severity_counts,
+        "verification_counts": verification_counts,
+        "scan_window": scan_window,
+        "generated_date": utcnow().strftime("%d %B %Y"),
     }
 
 

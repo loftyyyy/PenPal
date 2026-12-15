@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
-vi.mock('../context/AssessmentContext', () => ({
+vi.mock('../context/assessments', () => ({
   useAssessments: vi.fn(),
 }))
 vi.mock('../services/penpalApi', () => ({
@@ -22,7 +22,7 @@ vi.mock('../services/penpalApi', () => ({
   },
 }))
 
-import { useAssessments } from '../context/AssessmentContext'
+import { useAssessments } from '../context/assessments'
 import { penpalApi } from '../services/penpalApi'
 import AiSummary from './AiSummary'
 

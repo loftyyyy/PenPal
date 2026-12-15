@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { Sparkles } from 'lucide-react'
+import { useEffect, useEffectEvent, useState } from 'react'
+import { useParams } from 'react-router-dom'
+import { Download, FileSearch, Loader2 } from 'lucide-react'
 import api from '../services/api'
 import Spinner from '../components/common/Spinner'
+import PageHeader from '../components/common/PageHeader'
+import EmptyState from '../components/common/EmptyState'
 import AiAnalysisOutput from '../components/findings/AiAnalysisOutput'
 import { getErrorMessage } from '../utils/errors'
-import { labelize } from '../utils/findings'
+import { labelize, sourceLabel } from '../utils/findings'
 import { penpalApi } from '../services/penpalApi'
-import { useAssessments } from '../context/AssessmentContext'
+import { useAssessments } from '../context/assessments'
+import Card, { Panel } from '../components/common/Card'
+import ClampText from '../components/common/ClampText'
+import { SeverityLabel, StatusLabel } from '../components/findings/FindingLabels'
 
-const SEV_OPTS = ['critical', 'high', 'medium', 'low', 'info']
 const AI_RISK_ESTIMATE = {
   info: [1, 1],
   low: [2, 2],
@@ -30,18 +34,29 @@ const SEV_TEXT = {
   info: 'text-sev-info',
 }
 
+const FUNCTION_ORDER = { interpret: 0, remediate: 1, summary: 2 }
+
+const fmtDate = (value) => (value
+  ? new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  : '—')
+
+function bandFor(score, matrix) {
+  return matrix?.thresholds?.find((band) => score >= band.min_score && score <= band.max_score)?.severity ?? null
+}
+
 function downloadUrlPath(url) {
   return url?.startsWith('/api/v1') ? url.slice('/api/v1'.length) : url
 }
 
 export default function FindingDetail() {
   const { id } = useParams()
-  const { selectedAssessment } = useAssessments()
+  useAssessments()
   const [finding, setFinding] = useState(null)
   const [evidence, setEvidence] = useState([])
   const [analyses, setAnalyses] = useState([])
   const [matrix, setMatrix] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [reloading, setReloading] = useState(false)
+  const [loadedFor, setLoadedFor] = useState(null)
   const [error, setError] = useState('')
   const [decision, setDecision] = useState('confirmed')
   const [likelihood, setLikelihood] = useState('')
@@ -50,17 +65,18 @@ export default function FindingDetail() {
   const [reason, setReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [savedAt, setSavedAt] = useState(null)
 
-  const load = async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const [detail, proof, ai, severityMatrix] = await Promise.all([
-        penpalApi.finding(id),
-        penpalApi.evidence(id),
-        penpalApi.analyses(id),
-        penpalApi.severityMatrix().catch(() => null),
-      ])
+  // Fetches everything for this finding; state is only written once the requests settle.
+  const fetchAll = () => Promise.all([
+    penpalApi.finding(id),
+    penpalApi.evidence(id),
+    penpalApi.analyses(id),
+    penpalApi.severityMatrix().catch(() => null),
+  ]).then(
+    ([detail, proof, ai, severityMatrix]) => {
       const item = detail.data
       setFinding(item)
       setEvidence(proof.data ?? [])
@@ -71,26 +87,37 @@ export default function FindingDetail() {
       setImpact(item.impact ?? '')
       setRemediation(item.final_remediation ?? '')
       setReason(item.rejection_reason ?? '')
-    } catch (e) {
-      setError(getErrorMessage(e))
+      setError('')
+    },
+  )
+    .catch((e) => setError(getErrorMessage(e)))
+    .finally(() => setLoadedFor(id))
+
+  const load = async () => {
+    setReloading(true)
+    try {
+      await fetchAll()
     } finally {
-      setLoading(false)
+      setReloading(false)
     }
   }
 
-  useEffect(() => { load() }, [id]) // eslint-disable-line
+  const loadForId = useEffectEvent(() => fetchAll())
+  useEffect(() => { loadForId() }, [id])
 
   const verify = async (event) => {
     event.preventDefault()
+    setFormError('')
     if (decision === 'confirmed' && (!likelihood || !impact)) {
-      alert('Likelihood and impact are required to confirm a finding.')
+      setFormError('Set likelihood and impact to confirm a finding.')
       return
     }
     if (decision === 'false_positive' && reason.trim().length < 10) {
-      alert('False-positive reason must be at least 10 characters.')
+      setFormError('Give a reason of at least 10 characters.')
       return
     }
     setSubmitting(true)
+    setSavedAt(null)
     try {
       const payload = {
         decision,
@@ -101,8 +128,9 @@ export default function FindingDetail() {
       }
       const { data } = await penpalApi.verifyFinding(id, payload)
       setFinding(data)
+      setSavedAt(new Date())
     } catch (e) {
-      alert(getErrorMessage(e))
+      setFormError(getErrorMessage(e))
     } finally {
       setSubmitting(false)
     }
@@ -110,17 +138,19 @@ export default function FindingDetail() {
 
   const analyze = async () => {
     setAnalyzing(true)
+    setActionError('')
     try {
       await penpalApi.analyzeFinding(id)
       await load()
     } catch (e) {
-      alert(getErrorMessage(e))
+      setActionError(getErrorMessage(e))
     } finally {
       setAnalyzing(false)
     }
   }
 
   const downloadEvidence = async (item) => {
+    setActionError('')
     try {
       const response = await api.get(downloadUrlPath(item.download_url), { responseType: 'blob' })
       const url = URL.createObjectURL(response.data)
@@ -130,12 +160,12 @@ export default function FindingDetail() {
       anchor.click()
       URL.revokeObjectURL(url)
     } catch (e) {
-      alert(getErrorMessage(e))
+      setActionError(getErrorMessage(e))
     }
   }
 
-  if (loading) return <Spinner className="mt-20" />
-  if (error) return <div className="ui-page ui-panel text-center text-text-secondary">{error}</div>
+  if (reloading || loadedFor !== id) return <Spinner className="mt-20" />
+  if (error) return <div className="ui-page ui-card"><EmptyState title="Couldn’t load this finding">{error}</EmptyState></div>
   if (!finding) return null
 
   const finalSev = finding.final_severity
@@ -145,7 +175,9 @@ export default function FindingDetail() {
       ? reason.trim().length >= 10
       : true
 
-  const latestInterpret = analyses.find(
+  // The API returns analyses newest first.
+  const newestFirst = analyses
+  const latestInterpret = newestFirst.find(
     (analysis) => analysis.function === 'interpret' && analysis.output && typeof analysis.output === 'object',
   )
   const aiOutput = latestInterpret?.output
@@ -154,162 +186,230 @@ export default function FindingDetail() {
   const impactLabels = matrix?.impact?.labels ?? {}
   const score = likelihood && impact ? Number(likelihood) * Number(impact) : null
 
+  // Show the latest run of each kind (explanation first), fold the rest away.
+  const seen = new Set()
+  const currentAnalyses = []
+  const olderAnalyses = []
+  for (const analysis of newestFirst) {
+    if (seen.has(analysis.function)) olderAnalyses.push(analysis)
+    else {
+      seen.add(analysis.function)
+      currentAnalyses.push(analysis)
+    }
+  }
+  currentAnalyses.sort((a, b) => (FUNCTION_ORDER[a.function] ?? 9) - (FUNCTION_ORDER[b.function] ?? 9))
+  const latestRemediation = newestFirst.find((a) => a.function === 'remediate' && a.output?.summary)?.output
+
+  // One-glance facts.
+  const glanceSeverity = finalSev ?? finding.ai_suggested_severity ?? finding.tool_severity
+  const glanceSeveritySource = finalSev ? null : finding.ai_suggested_severity ? 'AI' : finding.tool_severity ? 'tool' : null
+  const whatItIs = finding.description || aiOutput?.plain_language_explanation
+  const howToFix = finding.final_remediation || latestRemediation?.summary
+  const where = [finding.http_method, finding.affected_url].filter(Boolean).join(' ')
+
   return (
-    <div className="ui-page space-y-4">
-      <div>
-        <p className="ui-caption mb-1">
-          <Link to="/findings" className="hover:text-primary">Findings</Link>
-          {' / '}
-          <span className="text-text-primary">#{finding.id}</span>
-        </p>
-        <h1>{finding.title}</h1>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <span className="ui-badge ui-badge--neutral">{labelize(finding.category)}</span>
-          <span className="ui-badge ui-badge--neutral">{labelize(finding.source)}</span>
-          {finding.owasp_category && <span className="ui-badge ui-badge--neutral">{finding.owasp_category}</span>}
-          {finding.cwe && <span className="ui-badge ui-badge--neutral">{finding.cwe}</span>}
-        </div>
-      </div>
+    <div className="ui-page space-y-5">
+      <PageHeader
+        crumbs={[{ label: 'Findings', to: '/findings' }, { label: `#${finding.id}` }]}
+        title={finding.title}
+        description={[labelize(finding.category), sourceLabel(finding.source), finding.owasp_category, finding.cwe].filter(Boolean).join(' · ')}
+      />
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
-        <div className="space-y-4">
-          <div className="ui-panel">
-            <p className="ui-section-heading mb-3">Details</p>
-            <dl className="grid grid-cols-2 gap-3 text-text-secondary">
-              <div><dt className="ui-caption">Affected URL</dt><dd className="break-all font-mono text-text-primary">{finding.affected_url ?? '—'}</dd></div>
-              <div><dt className="ui-caption">HTTP method</dt><dd className="text-text-primary">{finding.http_method ?? '—'}</dd></div>
-              <div><dt className="ui-caption">Parameter</dt><dd className="text-text-primary">{finding.parameter ?? '—'}</dd></div>
-              <div><dt className="ui-caption">Scan</dt><dd className="text-text-primary">{finding.scan_id ? `#${finding.scan_id}` : 'Manual'}</dd></div>
-              <div><dt className="ui-caption">First seen</dt><dd className="text-text-primary">{new Date(finding.first_seen_at).toLocaleString()}</dd></div>
-              <div><dt className="ui-caption">Last seen</dt><dd className="text-text-primary">{new Date(finding.last_seen_at).toLocaleString()}</dd></div>
-            </dl>
-            {finding.description && <p className="mt-3 whitespace-pre-wrap text-text-secondary">{finding.description}</p>}
-            {finding.rejection_reason && <p className="ui-alert ui-alert--warning mt-3">{finding.rejection_reason}</p>}
+      {actionError && <p role="alert" className="ui-alert ui-alert--danger text-text-primary">{actionError}</p>}
+
+      {/* At a glance */}
+      <section className="ui-card" aria-label="At a glance">
+        <dl className="ui-glance-facts">
+          <div>
+            <dt>Severity</dt>
+            <dd>
+              {glanceSeverity
+                ? <SeverityLabel severity={glanceSeverity} unverified={!finalSev} source={glanceSeveritySource} className="items-start" />
+                : 'Not rated'}
+            </dd>
           </div>
-
-          <div className="ui-panel">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <p className="ui-section-heading">Evidence</p>
-              <span className="ui-caption">{selectedAssessment?.name}</span>
-            </div>
-            {evidence.length === 0 ? (
-              <p className="text-text-secondary">No evidence attached.</p>
+          <div>
+            <dt>Status</dt>
+            <dd><StatusLabel status={finding.verification_status} /></dd>
+          </div>
+          <div>
+            <dt>Where</dt>
+            <dd className="truncate font-mono text-[12px]" title={where}>{where || '—'}</dd>
+          </div>
+          <div>
+            <dt>Risk score</dt>
+            <dd className="tabular">
+              {finding.likelihood && finding.impact
+                ? <>{finding.likelihood * finding.impact}<span className="font-normal text-text-muted"> / 25</span></>
+                : <span className="font-normal text-text-muted">Not scored</span>}
+            </dd>
+          </div>
+        </dl>
+        <div className="grid gap-5 p-4.5 md:grid-cols-2">
+          <div>
+            <h2 className="ui-section-heading mb-1.5">What it is</h2>
+            {whatItIs
+              ? <ClampText className="text-text-secondary">{whatItIs}</ClampText>
+              : <p className="text-text-muted">No description recorded.</p>}
+          </div>
+          <div>
+            <h2 className="ui-section-heading mb-1.5">How to fix</h2>
+            {howToFix ? (
+              <>
+                <ClampText className="text-text-secondary">{howToFix}</ClampText>
+                {!finding.final_remediation && <p className="ui-caption mt-1">AI suggestion. Confirm it when you verify.</p>}
+              </>
             ) : (
-              <div className="space-y-2">
+              <p className="text-text-muted">Not written yet. Add it when you confirm the finding, or run Analyze for a suggestion.</p>
+            )}
+          </div>
+        </div>
+        {finding.rejection_reason && (
+          <p className="ui-alert ui-alert--warning mx-4.5 mb-4.5">{finding.rejection_reason}</p>
+        )}
+      </section>
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-5">
+          <Card title="Details" padded>
+            <dl className="ui-meta">
+              <dt>Affected URL</dt><dd className="break-all font-mono text-[12px]">{finding.affected_url ?? '—'}</dd>
+              <dt>Method · parameter</dt><dd className="font-mono text-[12px]">{finding.http_method ?? '—'}{finding.parameter ? ` · ${finding.parameter}` : ''}</dd>
+              <dt>Source</dt><dd>{finding.scan_id ? `Scan #${finding.scan_id}` : 'Added manually'}</dd>
+              <dt>Seen</dt><dd>{fmtDate(finding.first_seen_at)}{finding.last_seen_at !== finding.first_seen_at ? ` → ${fmtDate(finding.last_seen_at)}` : ''}</dd>
+            </dl>
+          </Card>
+
+          <Card title="Evidence" count={evidence.length || null}>
+            {evidence.length === 0 ? (
+              <EmptyState icon={FileSearch}>No evidence attached to this finding.</EmptyState>
+            ) : (
+              <ul className="divide-y divide-(--color-border)">
                 {evidence.map((item) => (
-                  <div key={item.id} className="ui-panel" style={{ background: 'var(--color-surface-elevated)' }}>
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <span className="ui-badge ui-badge--info">{labelize(item.type)}</span>
+                  <li key={item.id} className="px-4.5 py-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="font-medium text-text-primary">{labelize(item.type)}</span>
+                        {item.filename && <span className="ml-2 font-mono text-[12px] text-text-muted">{item.filename}</span>}
+                      </div>
                       {item.has_file && item.download_url && (
-                        <button onClick={() => downloadEvidence(item)} data-variant="outline">Download</button>
+                        <button
+                          type="button"
+                          onClick={() => downloadEvidence(item)}
+                          className="ui-icon-button"
+                          data-variant="ghost"
+                          aria-label={`Download ${item.filename ?? 'evidence'}`}
+                          title="Download"
+                        >
+                          <Download aria-hidden="true" />
+                        </button>
                       )}
                     </div>
-                    {item.content && <pre className="ui-code max-h-64 overflow-auto whitespace-pre-wrap break-all">{item.content}</pre>}
-                    {item.filename && <p className="mono mt-1 text-text-muted">{item.filename}</p>}
-                    {item.sha256 && <p className="mt-1 break-all text-text-muted">SHA-256 {item.sha256}</p>}
-                  </div>
+                    {(item.content || item.sha256) && (
+                      <details className="ui-disclosure mt-2">
+                        <summary>{item.content ? 'Show content' : 'Show hash'}</summary>
+                        <div className="mt-2 space-y-2">
+                          {item.content && <pre className="ui-code max-h-64 overflow-auto whitespace-pre-wrap break-all">{item.content}</pre>}
+                          {item.sha256 && <p className="break-all font-mono text-badge text-text-muted">sha256 {item.sha256}</p>}
+                        </div>
+                      </details>
+                    )}
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
-          </div>
+          </Card>
 
-          <div className="ui-panel">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <p className="ui-section-heading">AI analysis</p>
+          <Card
+            title="AI analysis"
+            description="Advisory only. It never sets severity or verification."
+            actions={(
               <button onClick={analyze} disabled={analyzing} data-variant="outline">
-                <Sparkles className="h-3.5 w-3.5" /> {analyzing ? 'Analyzing…' : 'Analyze'}
+                {analyzing && <Loader2 className="animate-spin" aria-hidden="true" />}
+                {analyzing ? 'Analyzing…' : analyses.length ? 'Analyze again' : 'Analyze'}
               </button>
-            </div>
+            )}
+          >
             {analyses.length === 0 ? (
-              <p className="text-text-secondary">No AI analyses yet.</p>
+              <p className="px-4.5 py-6 text-center text-text-muted">No AI analyses yet.</p>
             ) : (
-              <div className="space-y-2">
-                {[...analyses].reverse().map((analysis) => (
-                  <div key={analysis.id} className="ui-panel" style={{ background: 'var(--color-surface-elevated)' }}>
-                    <AiAnalysisOutput analysis={analysis} />
+              <div className="divide-y divide-(--color-border)">
+                {currentAnalyses.map((analysis) => (
+                  <div key={analysis.id} className="px-4.5 py-4">
+                    <AiAnalysisOutput analysis={analysis} compact />
                   </div>
                 ))}
+                {olderAnalyses.length > 0 && (
+                  <details className="ui-disclosure px-4.5 py-3">
+                    <summary>Show {olderAnalyses.length} earlier {olderAnalyses.length === 1 ? 'analysis' : 'analyses'}</summary>
+                    <div className="mt-3 divide-y divide-(--color-border)">
+                      {olderAnalyses.map((analysis) => (
+                        <div key={analysis.id} className="py-3">
+                          <AiAnalysisOutput analysis={analysis} compact />
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
               </div>
             )}
-          </div>
+          </Card>
         </div>
 
-        <div className="space-y-4">
-          <div className="ui-panel">
-            <p className="ui-section-heading mb-3">Severity</p>
+        <div className="space-y-5 lg:sticky lg:top-6">
+          <Panel as="div" title="Severity">
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="ui-severity-cell">
-                <p className="mb-1 text-xs text-muted">Tool</p>
+                <p className="mb-1 text-badge text-text-muted">Tool</p>
                 <p className={`text-sm font-semibold capitalize ${SEV_TEXT[finding.tool_severity] ?? 'text-secondary'}`}>{finding.tool_severity ?? 'N/A'}</p>
               </div>
               <div className={`ui-severity-cell ${finding.ai_suggested_severity ? 'ui-severity-cell--ai' : ''}`}>
-                <p className="mb-1 text-xs text-muted">AI</p>
+                <p className="mb-1 text-badge text-text-muted">AI</p>
                 <p className={`text-sm font-semibold capitalize ${SEV_TEXT[finding.ai_suggested_severity] ?? 'text-secondary'}`}>{finding.ai_suggested_severity ?? 'N/A'}</p>
               </div>
               <div className="ui-severity-cell">
-                <p className="mb-1 text-xs text-muted">Final</p>
+                <p className="mb-1 text-badge text-text-muted">Final</p>
                 <p className={`text-sm font-semibold capitalize ${SEV_TEXT[finalSev] ?? 'text-secondary'}`}>{finalSev ?? 'Not set'}</p>
               </div>
             </div>
-            {finding.likelihood && finding.impact && (
-              <p className="ui-caption mt-2">Score {finding.likelihood} × {finding.impact} = {finding.likelihood * finding.impact}; final severity is server-computed.</p>
-            )}
-          </div>
+          </Panel>
 
-          <form onSubmit={verify} className="ui-panel space-y-3">
-            <p className="ui-section-heading">Verification</p>
-
-            <div className="ui-alert ui-alert--info space-y-2">
-              {aiOutput ? (
-                <>
-                  <p>
-                    AI suggests <strong>{labelize(aiOutput.suggested_severity) || 'no severity'}</strong>
-                    {aiOutput.confidence ? ` with ${aiOutput.confidence} confidence` : ''}.
-                    {typeof aiOutput.likely_false_positive === 'boolean'
-                      ? aiOutput.likely_false_positive ? ' It may be a false positive.' : ' It is not flagged as a false positive.'
-                      : ''}
-                  </p>
-                  {aiOutput.severity_rationale && <p className="ui-caption">{aiOutput.severity_rationale}</p>}
-                  <p className="ui-caption">
-                    AI cannot currently suggest Likelihood or Impact: the interpret schema returns only
-                    severity. Set both yourself from the evidence.
-                  </p>
-                  {aiEstimate && (
-                    <button
-                      type="button"
-                      data-variant="outline"
-                      onClick={() => {
-                        setLikelihood(String(aiEstimate[0]))
-                        setImpact(String(aiEstimate[1]))
-                      }}
-                    >
-                      Use {aiEstimate[0]} × {aiEstimate[1]} estimate
-                    </button>
-                  )}
-                  {aiEstimate && (
-                    <p className="ui-caption">
-                      That estimate is a fixed mapping from AI severity, not an AI prediction of
-                      Likelihood or Impact. Review or change it before confirming.
-                    </p>
-                  )}
-                </>
-              ) : (
-                <p className="ui-caption">
-                  Run Analyze for an advisory severity rationale. Likelihood and Impact are always
-                  set by a human.
-                </p>
-              )}
+          <form onSubmit={verify} className="ui-panel space-y-4">
+            <div>
+              <h2 className="ui-section-heading">Verification</h2>
+              <p className="ui-caption">Current status: {labelize(finding.verification_status)}</p>
             </div>
 
+            {aiOutput && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2">
+                <p>
+                  AI suggests <strong>{labelize(aiOutput.suggested_severity) || 'no severity'}</strong>
+                  {aiOutput.likely_false_positive === true ? ' · may be a false positive' : ''}
+                </p>
+                {aiEstimate && (
+                  <button
+                    type="button"
+                    data-variant="outline"
+                    onClick={() => {
+                      setLikelihood(String(aiEstimate[0]))
+                      setImpact(String(aiEstimate[1]))
+                    }}
+                  >
+                    Use {aiEstimate[0]} × {aiEstimate[1]} estimate
+                  </button>
+                )}
+              </div>
+            )}
+
             <label className="block">
-              <span className="mb-1 block">Decision</span>
+              <span className="mb-1.5 block">Decision</span>
               <select value={decision} onChange={(e) => setDecision(e.target.value)} className="w-full">
                 {DECISIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
               </select>
             </label>
             <div className="grid grid-cols-2 gap-2">
               <label className="block">
-                <span className="mb-1 block">Likelihood</span>
+                <span className="mb-1.5 block">Likelihood</span>
                 <select value={likelihood} disabled={decision === 'false_positive'} onChange={(e) => setLikelihood(e.target.value)} className="w-full">
                   <option value="">Not set</option>
                   {[1, 2, 3, 4, 5].map((value) => (
@@ -320,7 +420,7 @@ export default function FindingDetail() {
                 </select>
               </label>
               <label className="block">
-                <span className="mb-1 block">Impact</span>
+                <span className="mb-1.5 block">Impact</span>
                 <select value={impact} disabled={decision === 'false_positive'} onChange={(e) => setImpact(e.target.value)} className="w-full">
                   <option value="">Not set</option>
                   {[1, 2, 3, 4, 5].map((value) => (
@@ -331,45 +431,63 @@ export default function FindingDetail() {
                 </select>
               </label>
             </div>
-            <div className="ui-caption space-y-1">
-              {matrix?.likelihood?.labels && matrix?.impact?.labels ? (
+            {score !== null && (
+              <p className="ui-caption">
+                Score {likelihood} × {impact} = <strong className="text-text-primary">{score}</strong>
+                {bandFor(score, matrix) && <> → {labelize(bandFor(score, matrix))}</>}
+              </p>
+            )}
+
+            <details className="ui-disclosure">
+              <summary>How scoring works</summary>
+              <div className="ui-caption mt-2 space-y-1.5">
+                {matrix?.likelihood?.labels && matrix?.impact?.labels ? (
+                  <p>
+                    Likelihood: 1 {labelize(matrix.likelihood.labels[1])} to 5 {labelize(matrix.likelihood.labels[5])}.
+                    Impact: 1 {labelize(matrix.impact.labels[1])} to 5 {labelize(matrix.impact.labels[5])}.
+                  </p>
+                ) : (
+                  <p>Both scales run from 1 (lowest) to 5 (highest); scale labels are unavailable.</p>
+                )}
+                {matrix?.thresholds?.length > 0 && (
+                  <p>
+                    Score bands:{' '}
+                    {matrix.thresholds.map((band) => `${band.min_score}–${band.max_score} ${labelize(band.severity)}`).join(' · ')}.
+                    The server assigns the final severity.
+                  </p>
+                )}
                 <p>
-                  Likelihood: 1 {labelize(matrix.likelihood.labels[1])} to 5 {labelize(matrix.likelihood.labels[5])}.
-                  Impact: 1 {labelize(matrix.impact.labels[1])} to 5 {labelize(matrix.impact.labels[5])}.
+                  AI cannot currently suggest Likelihood or Impact: the interpret schema returns only
+                  severity. Set both yourself from the evidence.
                 </p>
-              ) : (
-                <p>Both scales run from 1 (lowest) to 5 (highest); scale labels are unavailable.</p>
-              )}
-              {matrix?.thresholds?.length > 0 && (
-                <p>
-                  Server score bands:{' '}
-                  {matrix.thresholds.map((band) => `${band.min_score}–${band.max_score} ${labelize(band.severity)}`).join(' · ')}.
-                </p>
-              )}
-              {score !== null && <p>Score {likelihood} × {impact} = {score}; the server assigns final severity.</p>}
-            </div>
+                {aiEstimate && (
+                  <p>
+                    The estimate button is a fixed mapping from AI severity, not an AI prediction of
+                    Likelihood or Impact. Review or change it before confirming.
+                  </p>
+                )}
+                {!aiOutput && <p>Run Analyze for an advisory severity rationale.</p>}
+              </div>
+            </details>
+
             {decision === 'confirmed' && (
               <label className="block">
-                <span className="mb-1 block">Final remediation</span>
+                <span className="mb-1.5 block">Final remediation</span>
                 <textarea rows={3} value={remediation} onChange={(e) => setRemediation(e.target.value)} placeholder="Leave empty only if an AI remediation exists." className="w-full" />
               </label>
             )}
             {decision !== 'confirmed' && (
               <label className="block">
-                <span className="mb-1 block">{decision === 'false_positive' ? 'Reason (required, 10+ chars)' : 'Note'}</span>
+                <span className="mb-1.5 block">{decision === 'false_positive' ? 'Reason (required, 10+ chars)' : 'Note'}</span>
                 <textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full" />
               </label>
             )}
+            {formError && <p role="alert" className="text-danger">{formError}</p>}
+            {savedAt && !formError && <p role="status" className="text-success">Verification saved.</p>}
             <button type="submit" disabled={!canSubmit || submitting} className="w-full" data-variant="primary">
               {submitting ? 'Saving…' : 'Save verification'}
             </button>
-            <p className="ui-caption">AI never sets final severity or verification state.</p>
           </form>
-
-          <div className="ui-panel">
-            <p className="ui-section-heading mb-2">Severity options</p>
-            <p className="ui-caption">{SEV_OPTS.map(labelize).join(' · ')}</p>
-          </div>
         </div>
       </div>
     </div>

@@ -1,468 +1,183 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { NavLink, useNavigate } from 'react-router-dom'
 import {
   ChevronUp,
-  ClipboardCheck,
+  ClipboardList,
   FileText,
+  History,
   LayoutDashboard,
   LogOut,
-  Radar,
-  ScrollText,
-  Settings,
+  Network,
   ShieldAlert,
   Sparkles,
-  User,
   Users as UsersIcon,
   X,
 } from 'lucide-react'
-import { useAuth } from '../../context/AuthContext'
-import { useAssessments } from '../../context/AssessmentContext'
+import Avatar from '../common/Avatar'
+import { useAuth } from '../../context/auth'
 
-// ─── constants ────────────────────────────────────────────────────────────────
-const SIDEBAR_WIDTH = '220px'
-
-const NAV = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/assessments', label: 'Assessments', icon: ClipboardCheck },
-  { to: '/findings', label: 'Findings', icon: ShieldAlert },
-  { to: '/recon', label: 'Recon', icon: Radar },
-  { to: '/ai', label: 'AI & summary', icon: Sparkles },
-  { to: '/reports', label: 'Reports', icon: FileText },
-  { to: '/audit', label: 'Audit', icon: ScrollText },
-  { to: '/users', label: 'User management', icon: UsersIcon, adminOnly: true },
+const NAV_GROUPS = [
+  {
+    label: 'Home',
+    items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }],
+  },
+  {
+    label: 'Workspace',
+    items: [
+      { to: '/assessments', label: 'Assessments', icon: ClipboardList },
+      { to: '/findings', label: 'Findings', icon: ShieldAlert },
+      { to: '/recon', label: 'Recon', icon: Network },
+    ],
+  },
+  {
+    label: 'Review',
+    items: [
+      { to: '/ai', label: 'AI summary', icon: Sparkles },
+      { to: '/reports', label: 'Reports', icon: FileText },
+      { to: '/audit', label: 'Audit log', icon: History },
+    ],
+  },
 ]
 
-// ─── nav item ─────────────────────────────────────────────────────────────────
+const ADMIN_GROUP = {
+  label: 'Admin',
+  items: [{ to: '/users', label: 'Users', icon: UsersIcon }],
+}
+
 function NavItem({ item, onNavigate }) {
   const Icon = item.icon
   return (
-    <NavLink
-      to={item.to}
-      end={item.end}
-      onClick={onNavigate}
-      style={({ isActive }) =>
-        isActive
-          ? { background: 'var(--color-nav-active)', border: '1px solid var(--color-nav-active-border)', borderRadius: 'var(--radius-none)' }
-          : { border: '1px solid transparent', borderRadius: 'var(--radius-none)' }
-      }
-      className="flex h-8 w-full items-center gap-2 px-[9px] text-body font-medium transition-colors hover:bg-surface-hover"
-    >
-      {({ isActive }) => (
-        <>
-          <Icon
-            style={{ width: '15px', height: '15px', flexShrink: 0 }}
-            className={isActive ? 'text-primary' : 'text-text-muted'}
-            aria-hidden="true"
-          />
-          <span
-            style={{ whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}
-            className={isActive ? 'text-text-primary' : 'text-text-secondary'}
-          >
-            {item.label}
-          </span>
-          {item.adminOnly && (
-            <span
-              style={{
-                flexShrink: 0,
-                border: '1px solid var(--color-border)',
-                borderRadius: 'var(--radius-xs)',
-                fontSize: 'var(--text-caption)',
-                padding: '1px 5px',
-                color: 'var(--color-text-muted)',
-                lineHeight: '14px',
-              }}
-            >
-              Admin
-            </span>
-          )}
-        </>
-      )}
+    <NavLink to={item.to} end={item.end} onClick={onNavigate} className="ui-nav-link">
+      <Icon aria-hidden="true" />
+      <span className="truncate">{item.label}</span>
     </NavLink>
   )
 }
 
-// ─── profile dropdown ─────────────────────────────────────────────────────────
-function ProfileDropdown({ user, onSignOut }) {
+function NavGroup({ group, onNavigate }) {
+  return (
+    <div>
+      <p className="ui-nav-section">{group.label}</p>
+      <div className="flex flex-col gap-0.5">
+        {group.items.map((item) => <NavItem key={item.to} item={item} onNavigate={onNavigate} />)}
+      </div>
+    </div>
+  )
+}
+
+function AccountMenu({ user, onSignOut }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
 
-  // Close on outside click
   useEffect(() => {
-    if (!open) return
-    const handler = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false)
+    if (!open) return undefined
+    const onPointer = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onPointer)
+      document.removeEventListener('keydown', onKey)
     }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
   }, [open])
 
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return
-    const handler = (e) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('keydown', handler)
-    return () => document.removeEventListener('keydown', handler)
-  }, [open])
-
-  // Derive initials for avatar
-  const initials = (user?.full_name || user?.email || '?')
-    .split(' ')
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase()
-
-  const name = user?.full_name || 'Assessor'
-  const role = user?.role || 'assessor'
-  const roleLabel = role.charAt(0).toUpperCase() + role.slice(1)
-
-  // Menu items — Profile / Settings are placeholders (pages don't exist yet)
-  const menuItems = [
-    {
-      icon: User,
-      label: 'Profile',
-      action: () => { setOpen(false); alert('Profile page coming soon.') },
-      danger: false,
-    },
-    {
-      icon: Settings,
-      label: 'Settings',
-      action: () => { setOpen(false); alert('Settings page coming soon.') },
-      danger: false,
-    },
-    {
-      icon: LogOut,
-      label: 'Log out',
-      action: () => { setOpen(false); onSignOut() },
-      danger: true,
-    },
-  ]
+  const name = user?.full_name || user?.email || 'Account'
+  const role = user?.role === 'admin' ? 'Admin' : 'Assessor'
 
   return (
-    <div
-      ref={ref}
-      style={{
-        borderTop: '1px solid var(--color-border)',
-        padding: '10px',
-        flexShrink: 0,
-        position: 'relative', // anchor for the upward dropdown
-      }}
-    >
-      {/* ── upward dropdown panel ── */}
+    <div ref={ref} className="relative border-t border-border p-3">
       {open && (
-        <div
-          role="menu"
-          aria-label="Account menu"
-          style={{
-            position: 'absolute',
-            bottom: 'calc(100% + 4px)', // opens above the trigger
-            left: '10px',
-            right: '10px',
-            background: '#0D1829',
-            border: '1px solid var(--color-border-strong)',
-            borderRadius: 'var(--radius-sm)',
-            overflow: 'hidden',
-            zIndex: 50,
-            boxShadow: '0 -4px 24px rgba(0,0,0,0.5)',
-          }}
-        >
-          {/* user info header inside the dropdown */}
-          <div
-            style={{
-              padding: '10px 12px',
-              borderBottom: '1px solid var(--color-border)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-            }}
-          >
-            <div style={avatarStyle}>
-              <span style={initialsStyle}>{initials}</span>
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <p style={{ fontSize: '11px', fontWeight: 600, color: 'var(--color-text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: 1.3, margin: 0 }}>
-                {name}
-              </p>
-              <p style={{ fontSize: '9.5px', color: 'var(--color-text-muted)', textTransform: 'capitalize', lineHeight: 1.4, margin: 0, marginTop: '1px' }}>
-                {roleLabel}
-              </p>
-            </div>
+        <div role="menu" aria-label="Account" className="ui-menu absolute inset-x-3 bottom-[calc(100%-4px)] z-50">
+          <div className="border-b border-border px-2.5 pb-2.5 pt-1.5">
+            <p className="truncate text-[13px] font-medium text-text-primary">{name}</p>
+            <p className="truncate text-[12px] text-text-muted">{user?.email}</p>
           </div>
-
-          {/* menu items */}
-          <div style={{ padding: '4px' }}>
-            {menuItems.map(({ icon: Icon, label, action, danger }) => (
-              <button
-                key={label}
-                role="menuitem"
-                onClick={action}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '9px',
-                  padding: '7px 10px',
-                  background: 'transparent',
-                  border: 'none',
-                  borderRadius: 'var(--radius-xs)',
-                  cursor: 'pointer',
-                  fontSize: '11px',
-                  fontFamily: 'var(--font-sans)',
-                  fontWeight: 500,
-                  color: danger ? '#F87171' : 'var(--color-text-secondary)',
-                  textAlign: 'left',
-                  transition: 'background 120ms ease, color 120ms ease',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = danger ? 'rgba(244,63,94,0.1)' : 'var(--color-surface-hover)'
-                  e.currentTarget.style.color = danger ? '#F43F5E' : 'var(--color-text-primary)'
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = 'transparent'
-                  e.currentTarget.style.color = danger ? '#F87171' : 'var(--color-text-secondary)'
-                }}
-              >
-                <Icon
-                  aria-hidden="true"
-                  style={{
-                    width: '14px',
-                    height: '14px',
-                    flexShrink: 0,
-                    color: 'inherit',
-                  }}
-                />
-                {label}
-              </button>
-            ))}
+          <div className="pt-1">
+            <button
+              type="button"
+              role="menuitem"
+              data-danger
+              className="ui-menu-item"
+              onClick={() => { setOpen(false); onSignOut() }}
+            >
+              <LogOut aria-hidden="true" />
+              Sign out
+            </button>
           </div>
         </div>
       )}
 
-      {/* ── collapsed trigger ── */}
       <button
+        type="button"
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Account menu"
-        style={{
-          width: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          padding: '8px 10px',
-          background: open ? 'var(--color-nav-active)' : 'var(--color-surface)',
-          border: `1px solid ${open ? 'var(--color-nav-active-border)' : 'var(--color-border)'}`,
-          borderRadius: 'var(--radius-sm)',
-          cursor: 'pointer',
-          transition: 'background 120ms ease, border-color 120ms ease',
-        }}
-        onMouseEnter={(e) => {
-          if (!open) {
-            e.currentTarget.style.background = 'var(--color-surface-hover)'
-            e.currentTarget.style.borderColor = 'var(--color-border-strong)'
-          }
-        }}
-        onMouseLeave={(e) => {
-          if (!open) {
-            e.currentTarget.style.background = 'var(--color-surface)'
-            e.currentTarget.style.borderColor = 'var(--color-border)'
-          }
-        }}
+        className="flex w-full items-center gap-2.5 rounded-md p-1.5 text-left transition-colors hover:bg-surface-hover"
       >
-        {/* avatar */}
-        <div style={avatarStyle}>
-          <span style={initialsStyle}>{initials}</span>
-        </div>
-
-        {/* name + role */}
-        <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
-          <p style={{ fontSize: '11px', fontWeight: 600, color: 'var(--color-text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: 1.3, margin: 0 }}>
-            {name}
-          </p>
-          <p style={{ fontSize: '9.5px', color: 'var(--color-text-muted)', textTransform: 'capitalize', lineHeight: 1.4, margin: 0, marginTop: '1px' }}>
-            {roleLabel}
-          </p>
-        </div>
-
-        {/* chevron — rotates when open */}
-        <ChevronUp
-          aria-hidden="true"
-          style={{
-            width: '13px',
-            height: '13px',
-            flexShrink: 0,
-            color: 'var(--color-text-muted)',
-            transform: open ? 'rotate(180deg)' : 'rotate(0deg)',
-            transition: 'transform 150ms ease',
-          }}
-        />
+        <Avatar seed={user?.email} size={30} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-medium text-text-primary">{name}</span>
+          <span className="block truncate text-[12px] text-text-muted">{role}</span>
+        </span>
+        <ChevronUp className={`h-4 w-4 shrink-0 text-text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
     </div>
   )
 }
 
-// shared avatar styles kept outside render to avoid object churn
-const avatarStyle = {
-  width: '28px',
-  height: '28px',
-  borderRadius: '50%',
-  background: '#1E3A5F',
-  border: '1px solid var(--color-border-strong)',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  flexShrink: 0,
-}
-
-const initialsStyle = {
-  fontSize: '10px',
-  fontWeight: 700,
-  color: '#7DD3FC',
-  letterSpacing: '0.03em',
-  lineHeight: 1,
-  userSelect: 'none',
-}
-
-// ─── sidebar ──────────────────────────────────────────────────────────────────
-export default function Sidebar({ mobileOpen, onCloseMobile }) {
+function SidebarContent({ isMobile, onClose }) {
   const { user, isAdmin, logout } = useAuth()
-  const { assessments, assessmentId, selectAssessment, loading } = useAssessments()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
-  const items = NAV.filter((n) => !n.adminOnly || isAdmin)
+  const onNavigate = isMobile ? onClose : undefined
 
-  const handleAssessmentChange = (event) => {
-    const next = Number(event.target.value)
-    selectAssessment(next)
-    if (pathname.startsWith('/assessments/')) navigate(`/assessments/${next}`)
-  }
-
-  const handleSignOut = () => {
+  const signOut = () => {
     logout()
     navigate('/login', { replace: true })
   }
 
-  const content = (isMobile) => (
-    <div className="flex h-full flex-col" style={{ background: 'var(--color-sidebar)' }}>
-
-      {/* ── logo header ── */}
-      <div
-        style={{
-          height: '51px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0 14px',
-          borderBottom: '1px solid var(--color-border)',
-          flexShrink: 0,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <img
-            src="/logo.png"
-            alt=""
-            width="32"
-            height="32"
-            style={{ objectFit: 'contain', flexShrink: 0 }}
-          />
-          <span style={{ fontSize: 'var(--text-section-title)', fontWeight: 600, color: 'var(--color-text-primary)', letterSpacing: '-0.01em' }}>
-            penpal
-          </span>
+  return (
+    <div className="flex h-full flex-col bg-sidebar">
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-4">
+        <div className="flex items-center gap-1.5">
+          {/* logo.png has ~19% transparent padding on each side; negative margins
+              cancel it so the mark sits close to the name. */}
+          <img src="/logo.png" alt="" width="40" height="40" className="-ml-2 -mr-1.5 object-contain" />
+          <span className="text-[16px] font-semibold tracking-[-0.01em] text-text-primary">penpal</span>
         </div>
         {isMobile && (
-          <button onClick={onCloseMobile} className="ui-button" data-variant="ghost" aria-label="Close menu">
-            <X style={{ width: '16px', height: '16px' }} />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close menu"
+            className="grid h-8 w-8 place-items-center rounded-md text-text-muted hover:bg-surface-hover hover:text-text-primary"
+          >
+            <X className="h-4 w-4" />
           </button>
         )}
       </div>
 
-      {/* ── navigation ── */}
-      <div style={{ padding: '10px 10px 0', flexShrink: 0 }}>
-        <label
-          htmlFor={`assessment-switcher-${isMobile ? 'mobile' : 'desktop'}`}
-          style={{
-            display: 'block',
-            marginBottom: '4px',
-            fontSize: 'var(--text-caption)',
-            color: 'var(--color-text-muted)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.05em',
-          }}
-        >
-          Active assessment
-        </label>
-        <select
-          id={`assessment-switcher-${isMobile ? 'mobile' : 'desktop'}`}
-          className="assessment-switcher"
-          value={assessmentId ?? ''}
-          onChange={handleAssessmentChange}
-          disabled={loading || assessments.length === 0}
-          style={{ width: '100%' }}
-          aria-label="Active assessment"
-        >
-          {assessments.length === 0 ? (
-            <option value="">{loading ? 'Loading…' : 'No assessments'}</option>
-          ) : (
-            assessments.map((assessment) => (
-              <option key={assessment.id} value={assessment.id}>
-                {assessment.name}
-              </option>
-            ))
-          )}
-        </select>
-      </div>
-
-      <nav style={{ flex: 1, padding: '8px 0', overflowY: 'auto' }} aria-label="Main">
-        <div style={{ margin: '0 10px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          {items.map((item) => (
-            <NavItem
-              key={item.to}
-              item={item}
-              onNavigate={isMobile ? onCloseMobile : undefined}
-            />
-          ))}
-        </div>
+      <nav aria-label="Main" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        {NAV_GROUPS.map((group) => <NavGroup key={group.label} group={group} onNavigate={onNavigate} />)}
+        {isAdmin && <NavGroup group={ADMIN_GROUP} onNavigate={onNavigate} />}
       </nav>
 
-      {/* ── profile dropdown ── */}
-      <ProfileDropdown user={user} onSignOut={handleSignOut} />
-
+      <AccountMenu user={user} onSignOut={signOut} />
     </div>
   )
+}
 
+export default function Sidebar({ mobileOpen, onCloseMobile }) {
   return (
     <>
-      {/* ── desktop sidebar ── */}
-      <aside
-        className="hidden md:block"
-        style={{
-          width: SIDEBAR_WIDTH,
-          flexShrink: 0,
-          borderRight: '1px solid var(--color-border)',
-          background: 'var(--color-sidebar)',
-          height: '100%',
-        }}
-      >
-        {content(false)}
+      <aside className="hidden h-full w-58 shrink-0 border-r border-border md:block">
+        <SidebarContent />
       </aside>
 
-      {/* ── mobile drawer ── */}
       {mobileOpen && (
         <div className="fixed inset-0 z-40 md:hidden">
-          <div
-            className="absolute inset-0 bg-black/60"
-            onClick={onCloseMobile}
-            aria-hidden="true"
-          />
-          <aside
-            className="absolute inset-y-0 left-0"
-            style={{
-              width: SIDEBAR_WIDTH,
-              borderRight: '1px solid var(--color-border)',
-              background: 'var(--color-sidebar)',
-            }}
-          >
-            {content(true)}
+          <div className="ui-drawer-backdrop absolute inset-0 bg-black/60" onClick={onCloseMobile} aria-hidden="true" />
+          <aside className="absolute inset-y-0 left-0 w-65 border-r border-border">
+            <SidebarContent isMobile onClose={onCloseMobile} />
           </aside>
         </div>
       )}

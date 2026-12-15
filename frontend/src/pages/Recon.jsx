@@ -1,139 +1,188 @@
-import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Activity, Globe, Layers, Network, Plug, Radar, Server } from 'lucide-react'
 import Spinner from '../components/common/Spinner'
-import { getErrorMessage } from '../utils/errors'
-import { useAssessments } from '../context/AssessmentContext'
+import PageHeader from '../components/common/PageHeader'
+import Card from '../components/common/Card'
+import StatGrid from '../components/common/StatGrid'
+import EmptyState, { NoAssessment } from '../components/common/EmptyState'
+import Pagination from '../components/common/Pagination'
+import usePaged from '../hooks/usePaged'
+import { useAssessments } from '../context/assessments'
 import { penpalApi } from '../services/penpalApi'
+import useRequest from '../hooks/useRequest'
 import { labelize } from '../utils/findings'
+
+const PORT_STATE_COLOR = {
+  open: 'var(--color-success)',
+  filtered: 'var(--color-warning)',
+  closed: 'var(--color-text-muted)',
+}
 
 export default function Recon() {
   const { assessmentId, selectedAssessment, loading: assessmentsLoading } = useAssessments()
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const { data = null, loading, error } = useRequest(
+    assessmentId ? `recon:${assessmentId}` : null,
+    () => penpalApi.recon(assessmentId).then((r) => r.data),
+  )
 
-  useEffect(() => {
-    if (!assessmentId) {
-      setData(null)
-      setLoading(false)
-      return
-    }
-    setLoading(true)
-    setError('')
-    penpalApi.recon(assessmentId)
-      .then((response) => setData(response.data))
-      .catch((e) => setError(getErrorMessage(e)))
-      .finally(() => setLoading(false))
-  }, [assessmentId])
+  const hostPaging = usePaged(data?.hosts ?? [], 5)
+  const scanPaging = usePaged(data?.scans ?? [], 10)
 
   if (assessmentsLoading || loading) return <Spinner className="mt-16" />
-  if (!assessmentId) {
-    return (
-      <div className="ui-page ui-panel text-center text-text-secondary">
-        <p>No assessment selected.</p>
-        <Link to="/assessments" className="ui-button mt-3" data-variant="primary">Choose an assessment</Link>
-      </div>
-    )
-  }
-  if (error) return <div className="ui-page ui-panel text-center text-text-secondary">{error}</div>
+  if (!assessmentId) return <NoAssessment />
+  if (error) return <div className="ui-page ui-card"><EmptyState title="Couldn’t load recon data">{error}</EmptyState></div>
   if (!data) return null
 
+  const hosts = data.hosts ?? []
+  const dns = data.dns ?? []
+  const tech = data.technologies ?? []
+  const scans = data.scans ?? []
+
   return (
-    <div className="ui-page space-y-4">
-      <div>
-        <h1>Recon</h1>
-        <p className="ui-caption mt-0.5">{selectedAssessment?.name}</p>
-      </div>
+    <div className="ui-page space-y-6">
+      <PageHeader
+        title="Recon"
+        description={`What scans have discovered about ${selectedAssessment?.name ?? 'this assessment'}.`}
+      />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          ['Scans', data.totals?.scans ?? 0],
-          ['Hosts', data.totals?.hosts ?? 0],
-          ['Hosts up', data.totals?.hosts_up ?? 0],
-          ['Open ports', data.totals?.open_ports ?? 0],
-        ].map(([label, value]) => (
-          <div key={label} className="ui-panel">
-            <p className="ui-caption uppercase tracking-[0.4px]">{label}</p>
-            <p className="ui-stat-value mt-1">{value}</p>
-          </div>
-        ))}
-      </div>
+      <StatGrid
+        items={[
+          { label: 'Scans', value: data.totals?.scans ?? 0, icon: Radar },
+          { label: 'Hosts', value: data.totals?.hosts ?? 0, icon: Server },
+          { label: 'Hosts up', value: data.totals?.hosts_up ?? 0, icon: Activity },
+          { label: 'Open ports', value: data.totals?.open_ports ?? 0, icon: Plug },
+        ]}
+      />
 
-      <div className="ui-panel">
-        <p className="ui-section-heading mb-3">Hosts and services</p>
-        {data.hosts?.length === 0 ? <p className="text-text-secondary">No host data yet.</p> : (
-          <div className="space-y-3">
-            {data.hosts.map((host) => (
+      <Card title="Hosts and services" icon={Server} count={hosts.length || null}>
+        {hosts.length === 0 ? (
+          <EmptyState icon={Network} title="No host data yet">
+            Run an Nmap scan from the assessment page to map hosts and open ports.
+          </EmptyState>
+        ) : (
+          <>
+          <div className="divide-y divide-(--color-border)">
+            {hostPaging.pageItems.map((host) => (
               <div key={host.address}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-text-primary">{host.address}</span>
-                  <span className="ui-badge ui-badge--neutral">{host.status}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4.5 pb-2 pt-4">
+                  <div className="min-w-0">
+                    <p className="font-mono text-text-primary">{host.address}</p>
+                    {host.hostnames?.length > 0 && <p className="truncate text-[12px] text-text-muted">{host.hostnames.join(', ')}</p>}
+                  </div>
+                  <span
+                    className="ui-dot text-[12px] text-text-secondary"
+                    style={{ '--dot': host.status === 'up' ? 'var(--color-success)' : 'var(--color-text-muted)' }}
+                  >
+                    {labelize(host.status)}
+                  </span>
                 </div>
-                {host.hostnames?.length > 0 && <p className="ui-caption">{host.hostnames.join(', ')}</p>}
-                <div className="ui-table-container mt-1">
-                  <table className="ui-table">
-                    <thead><tr><th>Port</th><th>State</th><th>Service</th><th>Product / version</th></tr></thead>
-                    <tbody>
-                      {host.ports.map((port) => (
-                        <tr key={`${port.port}-${port.protocol}`}>
-                          <td className="font-mono">{port.port}/{port.protocol}</td>
-                          <td>{port.state}</td>
-                          <td>{port.service?.name ?? '—'}</td>
-                          <td>{[port.service?.product, port.service?.version].filter(Boolean).join(' ') || '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                {host.ports?.length > 0 ? (
+                  <div className="ui-table-centered overflow-x-auto px-2 pb-2">
+                    <table className="ui-table">
+                      <thead>
+                        <tr><th>Port</th><th>State</th><th>Service</th><th>Product</th></tr>
+                      </thead>
+                      <tbody>
+                        {host.ports.map((port) => (
+                          <tr key={`${port.port}-${port.protocol}`}>
+                            <td className="font-mono text-text-primary">{port.port}<span className="text-text-muted">/{port.protocol}</span></td>
+                            <td>
+                              <span className="ui-dot" style={{ '--dot': PORT_STATE_COLOR[port.state] }}>{labelize(port.state)}</span>
+                            </td>
+                            <td>{port.service?.name ?? '—'}</td>
+                            <td>{[port.service?.product, port.service?.version].filter(Boolean).join(' ') || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="px-4.5 pb-4 text-text-muted">No ports reported.</p>
+                )}
               </div>
             ))}
           </div>
+          <div className="ui-table-footer">
+            <Pagination page={hostPaging.page} pageSize={hostPaging.pageSize} total={hostPaging.total} onPageChange={hostPaging.setPage} />
+          </div>
+          </>
         )}
-      </div>
+      </Card>
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <div className="ui-panel">
-          <p className="ui-section-heading mb-2">DNS</p>
-          {data.dns?.length === 0 ? <p className="text-text-secondary">No DNS scans.</p> : data.dns.map((entry) => (
-            <div key={entry.scan_id} className="mb-2">
-              <p className="font-mono text-text-primary">{entry.target}</p>
-              {Object.entries(entry.records).map(([type, values]) => (
-                <p key={type} className="ui-caption">{type}: {values.join(', ')}</p>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Card title="DNS" icon={Globe} count={dns.length || null}>
+          {dns.length === 0 ? (
+            <p className="px-4.5 py-6 text-center text-text-muted">No DNS lookups yet.</p>
+          ) : (
+            <div className="divide-y divide-(--color-border)">
+              {dns.map((entry) => (
+                <div key={entry.scan_id} className="px-4.5 py-3">
+                  <p className="mb-2 font-mono text-text-primary">{entry.target}</p>
+                  <dl className="ui-meta text-[12px]">
+                    {Object.entries(entry.records).map(([type, values]) => (
+                      <div key={type} className="contents">
+                        <dt className="font-mono">{type}</dt>
+                        <dd className="font-mono">{values.join(', ')}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
               ))}
             </div>
-          ))}
-        </div>
-        <div className="ui-panel">
-          <p className="ui-section-heading mb-2">Technologies</p>
-          {data.technologies?.length === 0 ? <p className="text-text-secondary">No technology fingerprints.</p> : data.technologies.map((entry) => (
-            <div key={entry.scan_id} className="mb-2">
-              <p className="font-mono text-text-primary">{entry.target}</p>
-              {Object.entries(entry.technologies).map(([name, plugins]) => (
-                <p key={name} className="ui-caption">{name}: {plugins.join(', ')}</p>
+          )}
+        </Card>
+
+        <Card title="Technologies" icon={Layers} count={tech.length || null}>
+          {tech.length === 0 ? (
+            <p className="px-4.5 py-6 text-center text-text-muted">No technology fingerprints yet.</p>
+          ) : (
+            <div className="divide-y divide-(--color-border)">
+              {tech.map((entry) => (
+                <div key={entry.scan_id} className="px-4.5 py-3">
+                  <p className="mb-2 font-mono text-text-primary">{entry.target}</p>
+                  <dl className="ui-meta text-[12px]">
+                    {Object.entries(entry.technologies).map(([name, plugins]) => (
+                      <div key={name} className="contents">
+                        <dt>{name}</dt>
+                        <dd>{plugins.join(', ')}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
               ))}
             </div>
-          ))}
-        </div>
+          )}
+        </Card>
       </div>
 
-      <div className="ui-panel">
-        <p className="ui-section-heading mb-2">Scans included</p>
-        <div className="ui-table-container">
-          <table className="ui-table">
-            <thead><tr><th>ID</th><th>Target</th><th>Profile</th><th>Status</th></tr></thead>
-            <tbody>
-              {data.scans?.map((scan) => (
-                <tr key={scan.id}>
-                  <td className="font-mono">#{scan.id}</td>
-                  <td className="font-mono">{scan.target}</td>
-                  <td>{scan.profile}</td>
-                  <td>{labelize(scan.status)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {scans.length > 0 && (
+        <Card title="Source scans" count={scans.length}>
+          <div className="ui-table-centered overflow-x-auto">
+            <table className="ui-table">
+              <thead>
+                <tr><th>Scan</th><th>Target</th><th>Profile</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                {scanPaging.pageItems.map((scan) => (
+                  <tr key={scan.id}>
+                    <td className="font-mono text-text-muted">#{scan.id}</td>
+                    <td className="font-mono text-text-primary">{scan.target}</td>
+                    <td>{labelize(scan.profile)}</td>
+                    <td>{labelize(scan.status)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="ui-table-footer">
+            <Pagination page={scanPaging.page} pageSize={scanPaging.pageSize} total={scanPaging.total} onPageChange={scanPaging.setPage} />
+          </div>
+        </Card>
+      )}
+
+      <p className="ui-caption">
+        Need more coverage? Launch scans from the <Link className="text-primary hover:underline" to={selectedAssessment?.id ? `/assessments/${selectedAssessment.id}` : '/assessments'}>assessment page</Link>.
+      </p>
     </div>
   )
 }
