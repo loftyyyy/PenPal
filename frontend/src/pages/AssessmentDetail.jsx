@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { Trash2 } from 'lucide-react'
+import Modal from '../components/common/Modal'
 import Spinner from '../components/common/Spinner'
-import { getErrorMessage } from '../utils/errors'
+import ScanErrorModal from '../components/scans/ScanErrorModal'
+import { getErrorMessage, parseApiError } from '../utils/errors'
 import { labelize } from '../utils/findings'
 import { penpalApi } from '../services/penpalApi'
 import { useAssessments } from '../context/AssessmentContext'
@@ -14,11 +17,13 @@ const SCAN_TYPES = [
   { label: 'HTTP config baseline', tool: 'http_checks', profile: 'config_baseline' },
 ]
 
+const DRY_RUN_TOOLS = ['http_checks', 'nmap', 'zap', 'whatweb', 'curl', 'dig', 'whois']
 const SCOPE_KINDS = ['host', 'ip', 'cidr', 'url_prefix', 'port']
 
 export default function AssessmentDetail() {
   const { id } = useParams()
   const { selectAssessment, refresh: refreshAssessments } = useAssessments()
+  const scopeValueRef = useRef(null)
   const [assessment, setAssessment] = useState(null)
   const [scope, setScope] = useState([])
   const [scans, setScans] = useState([])
@@ -26,11 +31,17 @@ export default function AssessmentDetail() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [confirming, setConfirming] = useState(false)
+  const [authError, setAuthError] = useState('')
   const [scopeForm, setScopeForm] = useState({ kind: 'host', value: '', in_scope: true })
   const [addingScope, setAddingScope] = useState(false)
+  const [scopeError, setScopeError] = useState('')
+  const [pendingRemoval, setPendingRemoval] = useState(null)
+  const [removingScope, setRemovingScope] = useState(false)
   const [dryRunUrl, setDryRunUrl] = useState('')
+  const [dryRunTool, setDryRunTool] = useState('http_checks')
   const [dryRunResult, setDryRunResult] = useState(null)
   const [scanLaunching, setScanLaunching] = useState(null)
+  const [scanError, setScanError] = useState(null)
 
   const load = async () => {
     setLoading(true)
@@ -73,12 +84,14 @@ export default function AssessmentDetail() {
 
   const confirmAuth = async () => {
     setConfirming(true)
+    setAuthError('')
     try {
       const { data } = await penpalApi.confirmAuthorization(id)
       setAssessment(data)
+      setScanError(null)
       await refreshAssessments()
     } catch (e) {
-      alert(getErrorMessage(e))
+      setAuthError(getErrorMessage(e))
     } finally {
       setConfirming(false)
     }
@@ -87,6 +100,7 @@ export default function AssessmentDetail() {
   const addScope = async (event) => {
     event.preventDefault()
     setAddingScope(true)
+    setScopeError('')
     try {
       const { data } = await penpalApi.addScope(id, {
         kind: scopeForm.kind,
@@ -96,19 +110,25 @@ export default function AssessmentDetail() {
       setScope((previous) => [...previous, data])
       setScopeForm((previous) => ({ ...previous, value: '' }))
     } catch (e) {
-      alert(getErrorMessage(e))
+      setScopeError(getErrorMessage(e))
     } finally {
       setAddingScope(false)
     }
   }
 
-  const removeScope = async (itemId) => {
-    if (!window.confirm('Remove this scope rule?')) return
+  const confirmRemoveScope = async () => {
+    if (!pendingRemoval) return
+    setRemovingScope(true)
+    setScopeError('')
     try {
-      await penpalApi.deleteScope(id, itemId)
-      setScope((previous) => previous.filter((item) => item.id !== itemId))
+      await penpalApi.deleteScope(id, pendingRemoval.id)
+      setScope((previous) => previous.filter((item) => item.id !== pendingRemoval.id))
+      setPendingRemoval(null)
     } catch (e) {
-      alert(getErrorMessage(e))
+      setScopeError(getErrorMessage(e))
+      setPendingRemoval(null)
+    } finally {
+      setRemovingScope(false)
     }
   }
 
@@ -117,7 +137,7 @@ export default function AssessmentDetail() {
     try {
       const { data } = await penpalApi.checkScope(id, {
         target: dryRunUrl.trim(),
-        tool: 'http_checks',
+        tool: dryRunTool,
         ports: [],
       })
       setDryRunResult(data)
@@ -129,7 +149,21 @@ export default function AssessmentDetail() {
   const launchScan = async (scanType) => {
     const target = assessment?.target_base_url || assessment?.target_name
     if (!target) {
-      alert('Set the target base URL before running a scan.')
+      setScanError({
+        status: null,
+        code: 'missing_target',
+        message: 'Set the target base URL before running a scan.',
+        tool: scanType.tool,
+        profile: scanType.profile,
+        scanLabel: scanType.label,
+        target: null,
+        reasons: [],
+        diagnostics: [],
+        guidance: ['Add a target base URL on this assessment, then launch the scan again.'],
+        expectedScope: [],
+        targetFormat: null,
+        isScopeViolation: false,
+      })
       return
     }
     setScanLaunching(scanType.label)
@@ -142,10 +176,25 @@ export default function AssessmentDetail() {
       const { data } = await penpalApi.scans(id, { page: 1, page_size: 20 })
       setScans(data?.items ?? [])
     } catch (e) {
-      alert(getErrorMessage(e))
+      const parsed = parseApiError(e)
+      setScanError({
+        ...parsed,
+        scanLabel: scanType.label,
+        tool: parsed.tool ?? scanType.tool,
+        profile: scanType.profile,
+        target: parsed.target ?? target,
+      })
     } finally {
       setScanLaunching(null)
     }
+  }
+
+  const handleAdjustScope = (suggestedKind) => {
+    setScanError(null)
+    if (suggestedKind && SCOPE_KINDS.includes(suggestedKind)) {
+      setScopeForm((previous) => ({ ...previous, kind: suggestedKind }))
+    }
+    scopeValueRef.current?.focus()
   }
 
   if (loading) return <Spinner className="mt-16" />
@@ -172,14 +221,17 @@ export default function AssessmentDetail() {
       </div>
 
       {!authorized && (
-        <div className="ui-alert ui-alert--warning flex items-center justify-between gap-4">
-          <div>
-            <p className="text-[12px] font-semibold text-text-primary">Authorization not confirmed</p>
-            <p className="text-text-secondary">Scans stay blocked until written authorization is recorded.</p>
+        <div className="ui-alert ui-alert--warning space-y-2">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-[12px] font-semibold text-text-primary">Authorization not confirmed</p>
+              <p className="text-text-secondary">Scans stay blocked until written authorization is recorded.</p>
+            </div>
+            <button onClick={confirmAuth} disabled={confirming} data-variant="primary">
+              {confirming ? 'Confirming…' : 'Confirm authorization'}
+            </button>
           </div>
-          <button onClick={confirmAuth} disabled={confirming} data-variant="primary">
-            {confirming ? 'Confirming…' : 'Confirm authorization'}
-          </button>
+          {authError && <p className="text-danger">{authError}</p>}
         </div>
       )}
 
@@ -213,8 +265,13 @@ export default function AssessmentDetail() {
       <div className="grid gap-3 lg:grid-cols-2">
         <div className="ui-panel">
           <p className="ui-section-heading mb-3">Scope</p>
+          {scopeError && (
+            <div className="ui-alert ui-alert--danger mb-3">
+              <p className="text-danger">{scopeError}</p>
+            </div>
+          )}
           {scope.length === 0 ? (
-            <p className="text-text-secondary">No scope entries defined.</p>
+            <p className="mb-3 text-text-secondary">No scope entries defined.</p>
           ) : (
             <div className="mb-3 space-y-1.5">
               {scope.map((entry) => (
@@ -224,7 +281,7 @@ export default function AssessmentDetail() {
                     <span className="truncate font-mono text-text-primary">{entry.value}</span>
                     <span className="shrink-0 text-text-muted">{labelize(entry.kind)}</span>
                   </div>
-                  <button onClick={() => removeScope(entry.id)} data-variant="ghost">Remove</button>
+                  <button type="button" onClick={() => setPendingRemoval(entry)} data-variant="ghost">Remove</button>
                 </div>
               ))}
             </div>
@@ -238,16 +295,30 @@ export default function AssessmentDetail() {
             </label>
             <label className="block flex-1">
               <span className="mb-1 block">Value</span>
-              <input required value={scopeForm.value} onChange={(e) => setScopeForm((s) => ({ ...s, value: e.target.value }))} placeholder="target" className="w-full" />
+              <input
+                ref={scopeValueRef}
+                required
+                value={scopeForm.value}
+                onChange={(e) => setScopeForm((s) => ({ ...s, value: e.target.value }))}
+                placeholder="target"
+                className="w-full"
+              />
             </label>
             <button type="submit" disabled={addingScope} data-variant="primary">{addingScope ? 'Adding…' : 'Add'}</button>
           </form>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <select
+              aria-label="Dry-run tool"
+              value={dryRunTool}
+              onChange={(e) => setDryRunTool(e.target.value)}
+            >
+              {DRY_RUN_TOOLS.map((tool) => <option key={tool} value={tool}>{labelize(tool)}</option>)}
+            </select>
             <input type="text" placeholder="Dry-run a URL against scope" value={dryRunUrl} onChange={(e) => setDryRunUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && dryRun()} className="min-w-0 flex-1" />
-            <button onClick={dryRun} data-variant="outline">Check</button>
+            <button type="button" onClick={dryRun} data-variant="outline">Check</button>
           </div>
           {dryRunResult && (
-            <div className="mt-2 text-[11px]">
+            <div className="mt-2 space-y-1 text-[11px]">
               <p style={{ color: dryRunResult.error ? 'var(--color-danger)' : dryRunResult.allowed ? 'var(--color-success)' : 'var(--color-danger)' }}>
                 {dryRunResult.error ?? (dryRunResult.allowed ? 'Allowed' : 'Blocked')}
               </p>
@@ -262,6 +333,9 @@ export default function AssessmentDetail() {
                   Expected scope: {dryRunResult.expected_scope.join(' or ')}
                 </p>
               )}
+              {dryRunResult.target_format && (
+                <p className="text-text-muted">{dryRunResult.target_format}</p>
+              )}
             </div>
           )}
         </div>
@@ -269,11 +343,12 @@ export default function AssessmentDetail() {
         <div className="ui-panel">
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="ui-section-heading">Scans</p>
-            <button onClick={load} data-variant="ghost">Refresh</button>
+            <button type="button" onClick={load} data-variant="ghost">Refresh</button>
           </div>
           <div className="mb-3 flex flex-wrap gap-2">
             {SCAN_TYPES.map((scanType) => (
               <button
+                type="button"
                 key={scanType.label}
                 onClick={() => launchScan(scanType)}
                 disabled={!authorized || scanLaunching === scanType.label}
@@ -298,6 +373,55 @@ export default function AssessmentDetail() {
           {!authorized && <p className="ui-caption mt-2">Confirm authorization to unlock scans.</p>}
         </div>
       </div>
+
+      <ScanErrorModal
+        errorInfo={scanError}
+        onClose={() => setScanError(null)}
+        onAdjustScope={handleAdjustScope}
+        onConfirmAuth={confirmAuth}
+      />
+
+      <Modal
+        open={Boolean(pendingRemoval)}
+        onClose={() => !removingScope && setPendingRemoval(null)}
+        tone="danger"
+        size="sm"
+        icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+        eyebrow={<span className="ui-badge ui-badge--danger">Scope rule</span>}
+        title="Remove scope rule"
+        footer={(
+          <>
+            <button
+              type="button"
+              onClick={() => setPendingRemoval(null)}
+              disabled={removingScope}
+              data-variant="outline"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmRemoveScope}
+              disabled={removingScope}
+              data-variant="danger"
+            >
+              {removingScope ? 'Removing…' : 'Remove'}
+            </button>
+          </>
+        )}
+      >
+        {pendingRemoval && (
+          <div className="space-y-2.5">
+            <p className="text-text-secondary">
+              Remove this rule from the assessment scope? Future scans targeting it will be evaluated without this rule.
+            </p>
+            <div className="flex items-center justify-between gap-2 rounded-[2px] border border-border bg-surface px-3 py-2">
+              <span className="truncate font-mono text-text-primary">{pendingRemoval.value}</span>
+              <span className="ui-badge ui-badge--neutral shrink-0">{labelize(pendingRemoval.kind)}</span>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }
