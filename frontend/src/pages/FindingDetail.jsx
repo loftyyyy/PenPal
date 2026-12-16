@@ -72,22 +72,24 @@ export default function FindingDetail() {
   const [actionError, setActionError] = useState('')
   const [savedAt, setSavedAt] = useState(null)
 
-  // The API returns analyses newest first. The latest run of each kind stays
-  // visible; earlier analyses are paginated below it (one run per page).
-  const seenFunctions = new Set()
-  const currentAnalyses = []
-  const olderAnalyses = []
+  // Analyses arrive newest first, one interpretation + one remediation per
+  // run. Group consecutive analyses into runs (a new run starts when a
+  // function repeats) so each page shows exactly one of each, newest run first.
+  const analysisRuns = []
   for (const analysis of analyses) {
-    if (seenFunctions.has(analysis.function)) olderAnalyses.push(analysis)
-    else {
-      seenFunctions.add(analysis.function)
-      currentAnalyses.push(analysis)
+    const run = analysisRuns[analysisRuns.length - 1]
+    if (!run || run.some((item) => item.function === analysis.function)) {
+      analysisRuns.push([analysis])
+    } else {
+      run.push(analysis)
     }
   }
-  currentAnalyses.sort((a, b) => (FUNCTION_ORDER[a.function] ?? 9) - (FUNCTION_ORDER[b.function] ?? 9))
-  const olderPaged = usePaged(
-    olderAnalyses,
-    2,
+  for (const run of analysisRuns) {
+    run.sort((a, b) => (FUNCTION_ORDER[a.function] ?? 9) - (FUNCTION_ORDER[b.function] ?? 9))
+  }
+  const analysesPaged = usePaged(
+    analysisRuns,
+    1,
     `${id}:${analyses[0]?.id ?? 'none'}`,
   )
 
@@ -364,33 +366,21 @@ export default function FindingDetail() {
                 results for this finding.
               </EmptyState>
             ) : (
-              <div className="divide-y divide-(--color-border)">
-                {currentAnalyses.map((analysis) => (
-                  <div key={analysis.id} className="px-4.5 py-4">
-                    <AiAnalysisOutput analysis={analysis} compact />
-                  </div>
-                ))}
-                {olderAnalyses.length > 0 && (
-                  <>
-                    <div className="px-4.5 pt-3">
-                      <p className="ui-caption">Earlier analyses</p>
+              <>
+                <div className="divide-y divide-(--color-border)">
+                  {analysesPaged.pageItems[0]?.map((analysis) => (
+                    <div key={analysis.id} className="px-4.5 py-4">
+                      <AiAnalysisOutput analysis={analysis} compact />
                     </div>
-                    <div className="divide-y divide-(--color-border)">
-                      {olderPaged.pageItems.map((analysis) => (
-                        <div key={analysis.id} className="px-4.5 py-3">
-                          <AiAnalysisOutput analysis={analysis} compact />
-                        </div>
-                      ))}
-                    </div>
-                    <Pagination
-                      page={olderPaged.page}
-                      pageSize={olderPaged.pageSize}
-                      total={olderPaged.total}
-                      onPageChange={olderPaged.setPage}
-                    />
-                  </>
-                )}
-              </div>
+                  ))}
+                </div>
+                <Pagination
+                  page={analysesPaged.page}
+                  pageSize={analysesPaged.pageSize}
+                  total={analysesPaged.total}
+                  onPageChange={analysesPaged.setPage}
+                />
+              </>
             )}
           </Card>
         </div>
