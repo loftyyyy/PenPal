@@ -63,6 +63,7 @@ class MockProvider(AIProvider):
                 ),
                 "likely_false_positive": False,
                 "confidence": "medium",
+                "exploitability": "medium",
                 "owasp_category": None,
                 "verification_hints": [
                     "Repeat the request manually against the authorized target.",

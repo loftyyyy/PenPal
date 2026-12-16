@@ -1,3 +1,4 @@
+
 """Strict output schemas for the AI functions."""
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ class InterpretOutput(BaseModel):
     confidence: AIConfidence
     owasp_category: str | None = Field(default=None, max_length=100)
     verification_hints: list[str] = Field(min_length=1, max_length=10)
+    exploitability: str = Field(description="low, medium, or high")
 
 
 class RemediateOutput(BaseModel):
