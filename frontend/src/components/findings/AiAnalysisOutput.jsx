@@ -106,7 +106,7 @@ function SummaryView({ output }) {
   )
 }
 
-const FUNCTION_LABEL = { interpret: 'Explanation', remediate: 'Fix suggestion', summary: 'Summary' }
+const FUNCTION_LABEL = { interpret: 'Interpretation', remediate: 'Remediation', summary: 'Summary' }
 
 const VIEWS = {
   interpret: InterpretView,

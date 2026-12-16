@@ -175,41 +175,53 @@ describe('finding verification', () => {
     expect(penpalApi.analyzeFinding).toHaveBeenCalledWith('9')
   })
 
-  it('paginates earlier AI analyses below the latest run', async () => {
+  it('shows one interpretation and one remediation per AI analysis page', async () => {
     const user = userEvent.setup()
-    const make = (n) => ({
+    const interpret = (n) => ({
       ...interpretation,
       id: n,
       output: {
         ...interpretation.output,
-        plain_language_explanation: `Interpretation ${n}`,
+        plain_language_explanation: `Explanation text ${n}`,
       },
     })
-    // Newest first (ids 6..1, all interpret for brevity): id 6 is the latest
-    // run; ids 5..1 are earlier analyses paginated two per page.
+    const remediate = (n) => ({
+      id: n,
+      function: 'remediate',
+      provider: 'mock',
+      model: 'mock-1',
+      latency_ms: 5,
+      status: 'success',
+      output: { summary: `Remediation text ${n}`, steps: [`Step ${n}`], effort: 'low' },
+    })
+    // Newest first: three runs, each a remediate + interpret pair.
     penpalApi.analyses.mockResolvedValue({
-      data: [make(6), make(5), make(4), make(3), make(2), make(1)],
+      data: [remediate(6), interpret(5), remediate(4), interpret(3), remediate(2), interpret(1)],
     })
     renderPage()
 
     await screen.findByText('Missing CSP')
-    expect(screen.getByText('Interpretation 6')).toBeInTheDocument()
-    expect(screen.getByText('Earlier analyses')).toBeInTheDocument()
-    expect(screen.getByText('Interpretation 5')).toBeInTheDocument()
-    expect(screen.getByText('Interpretation 4')).toBeInTheDocument()
-    expect(screen.queryByText('Interpretation 3')).not.toBeInTheDocument()
+    // Labels are Interpretation / Remediation (not Explanation / Fix suggestion).
+    expect(screen.getByText('Interpretation')).toBeInTheDocument()
+    expect(screen.getByText('Remediation')).toBeInTheDocument()
+    expect(screen.queryByText('Explanation')).not.toBeInTheDocument()
+    expect(screen.queryByText('Fix suggestion')).not.toBeInTheDocument()
+    // Page 1: exactly the newest run — one interpretation + one remediation.
+    // (Remediation text 6 also appears in the "How to fix" glance card.)
+    expect(screen.getByText('Explanation text 5')).toBeInTheDocument()
+    expect(screen.getAllByText('Remediation text 6').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Explanation text 3')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByText('1–2 of 5')).toBeInTheDocument()
+    expect(screen.getByText('1–1 of 3')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Next page' }))
 
     expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByText('3–4 of 5')).toBeInTheDocument()
-    expect(screen.getByText('Interpretation 3')).toBeInTheDocument()
-    expect(screen.getByText('Interpretation 2')).toBeInTheDocument()
-    expect(screen.queryByText('Interpretation 5')).not.toBeInTheDocument()
-    // Latest run stays pinned above the paginated earlier analyses.
-    expect(screen.getByText('Interpretation 6')).toBeInTheDocument()
+    expect(screen.getByText('2–2 of 3')).toBeInTheDocument()
+    expect(screen.getByText('Explanation text 3')).toBeInTheDocument()
+    expect(screen.getByText('Remediation text 4')).toBeInTheDocument()
+    expect(screen.queryByText('Explanation text 5')).not.toBeInTheDocument()
+    expect(screen.queryByText('Explanation text 1')).not.toBeInTheDocument()
   })
 
   it('handles an analysis with no stored output', async () => {
