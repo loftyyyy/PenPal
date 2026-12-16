@@ -14,8 +14,6 @@ import Card, { Panel } from '../components/common/Card'
 import Pagination from '../components/common/Pagination'
 import usePaged from '../hooks/usePaged'
 import ClampText from '../components/common/ClampText'
-import Pagination from '../components/common/Pagination'
-import usePaged from '../hooks/usePaged'
 import { SeverityLabel, StatusLabel } from '../components/findings/FindingLabels'
 
 const AI_RISK_ESTIMATE = {

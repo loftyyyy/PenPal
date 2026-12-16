@@ -15,7 +15,6 @@ import StatGrid from '../components/common/StatGrid'
 import Pagination from '../components/common/Pagination'
 import usePaged from '../hooks/usePaged'
 import AuthorizationDocument from '../components/assessments/AuthorizationDocument'
-import Pagination from '../components/common/Pagination'
 
 const SCAN_TYPES = [
   { label: 'Nmap quick', tool: 'nmap', profile: 'quick' },
