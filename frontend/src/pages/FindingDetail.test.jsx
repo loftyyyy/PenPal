@@ -161,6 +161,18 @@ describe('finding verification', () => {
     expect(screen.getByText(/not an AI prediction of/)).toBeInTheDocument()
   })
 
+  it('forces a fresh analysis when analyzing again', async () => {
+    const user = userEvent.setup()
+    penpalApi.analyses.mockResolvedValue({ data: [interpretation] })
+    penpalApi.analyzeFinding.mockResolvedValue({ data: {} })
+    renderPage()
+
+    await screen.findByText('Missing CSP')
+    await user.click(screen.getByRole('button', { name: 'Analyze again' }))
+
+    expect(penpalApi.analyzeFinding).toHaveBeenCalledWith('9', true)
+  })
+
   it('handles an analysis with no stored output', async () => {
     penpalApi.analyses.mockResolvedValue({
       data: [{ ...interpretation, id: 3, status: 'failed', output: null, error: 'provider timeout' }],

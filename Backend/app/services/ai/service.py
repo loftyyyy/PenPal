@@ -146,6 +146,14 @@ def _trim_raw(raw: dict[str, Any]) -> dict[str, Any]:
     return trimmed
 
 
+def _bounded_text(value: str | None, limit: int = RAW_FIELD_MAX_CHARS) -> str | None:
+    if not value:
+        return None
+    if len(value) <= limit:
+        return value
+    return value[:limit] + "\n[truncated]"
+
+
 def _merge_reports(*reports: dict[str, int]) -> dict[str, int]:
     merged: dict[str, int] = {}
     for report in reports:
@@ -560,6 +568,14 @@ class AIAnalysisService:
                     finding.tool_severity.value if finding.tool_severity else None
                 ),
                 "tool_confidence": finding.tool_confidence,
+                "final_severity": (
+                    finding.final_severity.value if finding.final_severity else None
+                ),
+                "likelihood": finding.likelihood,
+                "impact": finding.impact,
+                "verification_status": finding.verification_status.value,
+                "rejection_reason": _bounded_text(finding.rejection_reason),
+                "final_remediation": _bounded_text(finding.final_remediation),
             },
             "assessment": {
                 "name": assessment.name if assessment else None,

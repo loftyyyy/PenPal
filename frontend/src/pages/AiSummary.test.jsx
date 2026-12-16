@@ -316,6 +316,25 @@ describe('AI summary finding analysis', () => {
     expect(within(refreshedPanel).getByRole('button', { name: 'Analyze finding' })).toBeInTheDocument()
   })
 
+  it('forces fresh analysis when re-analyzing a finding', async () => {
+    const user = userEvent.setup()
+    penpalApi.analyzeFinding.mockResolvedValue({ data: { analyses } })
+    render(
+      <MemoryRouter>
+        <AiSummary />
+      </MemoryRouter>,
+    )
+
+    await user.click(await screen.findByRole('button', { name: /SQL injection in search/ }))
+    const panel = await screen.findByLabelText('Selected finding analysis')
+    await user.click(within(panel).getByRole('button', { name: 'Analyze finding' }))
+    expect(await screen.findByText('Untrusted input may reach a database query.')).toBeInTheDocument()
+    expect(penpalApi.analyzeFinding).toHaveBeenCalledWith(finding.id)
+
+    await user.click(screen.getByRole('button', { name: 'Re-analyze' }))
+    expect(penpalApi.analyzeFinding).toHaveBeenLastCalledWith(finding.id, true)
+  })
+
   it('shows an error and retries the selected finding analysis', async () => {
     const user = userEvent.setup()
     penpalApi.analyzeFinding

@@ -204,14 +204,17 @@ export default function AiSummary() {
     }
   }
 
-  const analyzeFinding = async (findingId) => {
+  const analyzeFinding = async (findingId, { force = false } = {}) => {
     if (!findingId || analyses[findingId]?.status === 'loading') return
     setAnalyses((current) => ({
       ...current,
       [findingId]: { status: 'loading' },
     }))
     try {
-      const { data } = await penpalApi.analyzeFinding(findingId)
+      const request = force
+        ? penpalApi.analyzeFinding(findingId, true)
+        : penpalApi.analyzeFinding(findingId)
+      const { data } = await request
       const results = data?.analyses ?? []
       setAnalyses((current) => ({
         ...current,
@@ -401,7 +404,9 @@ export default function AiSummary() {
               Refresh results
             </button>
             <button
-              onClick={() => analyzeFinding(selectedFindingId)}
+              onClick={() => analyzeFinding(selectedFindingId, {
+                force: selectedAnalysis?.status === 'done',
+              })}
               disabled={!selectedFindingId || selectedAnalysis?.status === 'loading'}
               data-variant="primary"
             >

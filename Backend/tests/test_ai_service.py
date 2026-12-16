@@ -364,6 +364,41 @@ async def test_force_bypasses_cache(db: AsyncSession) -> None:
     assert len(provider.calls) == 2
 
 
+async def test_force_reanalysis_uses_current_finding_context(
+    db: AsyncSession,
+) -> None:
+    user, _, finding = await _setup(db)
+    provider = ScriptedProvider(
+        [VALID_INTERPRET, VALID_REMEDIATE] * 3
+    )
+    service = _service(provider)
+
+    await service.analyze_finding(db, finding, user_id=user.id)
+    await db.commit()
+    first_prompt = provider.calls[0]["user"]
+
+    finding.final_severity = Severity.HIGH
+    finding.verification_status = VerificationStatus.CONFIRMED
+    finding.likelihood = 4
+    finding.impact = 5
+    finding.final_remediation = "Assessor confirmed fix."
+    await db.commit()
+
+    await service.analyze_finding(db, finding, user_id=user.id)
+    await db.commit()
+    updated_prompt = provider.calls[2]["user"]
+    assert updated_prompt != first_prompt
+    assert '"final_severity": "high"' in updated_prompt
+    assert '"verification_status": "confirmed"' in updated_prompt
+    assert '"likelihood": 4' in updated_prompt
+    assert '"impact": 5' in updated_prompt
+    assert "Assessor confirmed fix." in updated_prompt
+
+    await service.analyze_finding(db, finding, user_id=user.id, force=True)
+    await db.commit()
+    assert len(provider.calls) == 6
+
+
 async def test_provider_failure_does_not_break_the_second_function(
     db: AsyncSession,
 ) -> None:

@@ -140,7 +140,7 @@ export default function FindingDetail() {
     setAnalyzing(true)
     setActionError('')
     try {
-      await penpalApi.analyzeFinding(id)
+      await penpalApi.analyzeFinding(id, analyses.length > 0)
       await load()
     } catch (e) {
       setActionError(getErrorMessage(e))
