@@ -173,7 +173,6 @@ export default function AssessmentDetail() {
     }, 2500)
     return () => clearInterval(timer)
   }, [id, scans, scanPage]) // eslint-disable-line
-
   const openAuthPicker = () => {
     setScanError(null)
     authPickerRef.current?.click()

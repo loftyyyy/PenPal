@@ -216,6 +216,7 @@ describe('finding verification', () => {
     await user.click(screen.getByRole('button', { name: 'Next page' }))
 
     expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText(/3.4 of 5/)).toBeInTheDocument()
     expect(screen.getByText('Interpretation 3')).toBeInTheDocument()
     expect(screen.getByText('Interpretation 2')).toBeInTheDocument()
     expect(screen.queryByText('Interpretation 5')).not.toBeInTheDocument()
