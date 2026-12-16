@@ -375,7 +375,7 @@ async def test_config_baseline_timeout_has_clear_error(
     async def progress(_value: int) -> None:
         return None
 
-    with pytest.raises(service.HttpCheckError, match="timed out after 1s: /"):
+    with pytest.raises(service.HttpCheckError, match="timed out after 1s: /") as raised:
         await runner.run(
             scan=scan,
             assessment=assessment,
@@ -385,6 +385,46 @@ async def test_config_baseline_timeout_has_clear_error(
             cancel_event=asyncio.Event(),
             progress=progress,
         )
+    assert raised.value.code == "request_timeout"
+    assert raised.value.stage == "config_baseline"
+    assert "backend container" in (raised.value.hint or "")
+
+
+async def test_config_baseline_connect_error_surfaces_cause_and_hint(
+    db: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    user = await create_user(db, email="http-connect@example.test")
+    assessment = await create_assessment(db, user=user, authorized=True)
+    await add_scope(db, assessment, ScopeKind.HOST, "127.0.0.1")
+    scan = await _scan(db, assessment)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("[Errno 111] Connection refused")
+
+    runner = service.HttpCheckRunner(
+        get_settings(), session_factory, transport=httpx.MockTransport(handler)
+    )
+
+    async def progress(_value: int) -> None:
+        return None
+
+    with pytest.raises(service.HttpCheckError, match="HTTP request failed") as raised:
+        await runner.run(
+            scan=scan,
+            assessment=assessment,
+            rules=await _rules(db, assessment.id),
+            user_id=user.id,
+            confirm_lockout_test=False,
+            cancel_event=asyncio.Event(),
+            progress=progress,
+        )
+    error = raised.value
+    assert "ConnectError" in str(error)
+    assert "Connection refused" in str(error)
+    assert error.code == "target_unreachable"
+    assert error.stage == "config_baseline"
+    assert "backend container" in (error.hint or "")
+    assert "http://127.0.0.1:3000/" in (error.hint or "")
 
 
 async def test_config_baseline_retries_get_after_timeout(

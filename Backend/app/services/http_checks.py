@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import re
+import socket
+import ssl
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import httpx
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -59,7 +62,82 @@ class HttpCheckLimitReached(RuntimeError):
 
 
 class HttpCheckError(RuntimeError):
-    pass
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "http_check_failed",
+        stage: str | None = None,
+        hint: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.stage = stage
+        self.hint = hint
+
+
+def _cause_chain(exc: BaseException) -> list[BaseException]:
+    chain: list[BaseException] = []
+    current: BaseException | None = exc
+    seen: set[int] = set()
+    while current is not None and len(chain) < 5 and id(current) not in seen:
+        seen.add(id(current))
+        chain.append(current)
+        current = current.__cause__ or current.__context__
+    return chain
+
+
+def _transport_detail(exc: BaseException) -> str:
+    chain = _cause_chain(exc)
+    details: list[str] = []
+    for item in chain:
+        text = " ".join(str(item).split())
+        if text and text not in details and text != type(exc).__name__:
+            details.append(text)
+    suffix = f" ({'; '.join(details)})" if details else ""
+    return f"{type(exc).__name__}{suffix}"[:400]
+
+
+def _request_failure(exc: httpx.HTTPError, url: str) -> tuple[str, str]:
+    """Return a stable failure code and actionable hint for a request error."""
+    chain = _cause_chain(exc)
+    parts = urlsplit(url)
+    target = f"{parts.scheme}://{parts.netloc}{parts.path or '/'}"
+    if isinstance(exc, httpx.TimeoutException):
+        return (
+            "request_timeout",
+            f"Timed out waiting for {target} from the backend container. Check that the "
+            "target is responsive and increase HTTP_CHECK_TIMEOUT_SECONDS if needed.",
+        )
+    if any(isinstance(item, ssl.SSLError) for item in chain):
+        return (
+            "tls_error",
+            f"TLS negotiation with {target} failed from the backend container. Check the "
+            "certificate, protocol version and edge/proxy rules.",
+        )
+    if isinstance(exc, httpx.ConnectError) and any(
+        isinstance(item, socket.gaierror) for item in chain
+    ):
+        return (
+            "dns_error",
+            f"Could not resolve {parts.hostname or parts.netloc} from the backend "
+            "container. Check the URL hostname and container DNS.",
+        )
+    if isinstance(exc, httpx.ConnectError):
+        hint = f"Could not connect to {target} from the backend container."
+        if parts.hostname in {"localhost", "127.0.0.1", "::1"}:
+            hint += (
+                " Inside Docker, localhost is the backend container; use the Compose "
+                "service name or host.docker.internal."
+            )
+        else:
+            hint += " Verify the target is running and reachable (DNS, port, firewall)."
+        return "target_unreachable", hint
+    return (
+        "http_request_failed",
+        f"The request to {target} failed before a usable response arrived. Check "
+        "target stability, proxy/firewall behaviour and container egress.",
+    )
 
 
 async def get_config(
@@ -241,7 +319,19 @@ class HttpCheckRunner:
         async with self.session_factory() as db:
             config = await get_config(db, assessment.id)
             accounts = await list_accounts(db, assessment.id)
-        login, access_rules, limits, roles = _parse_specs(config)
+        try:
+            login, access_rules, limits, roles = _parse_specs(config)
+        except ValidationError as exc:
+            first = exc.errors()[0] if exc.errors() else {}
+            location = ".".join(str(part) for part in first.get("loc", []))
+            detail = first.get("msg", str(exc))
+            raise HttpCheckError(
+                f"HTTP check configuration is invalid"
+                f"{f' at {location}' if location else ''}: {detail}",
+                code="invalid_http_check_config",
+                stage="config_validation",
+                hint="Update the assessment HTTP check configuration and retry the scan.",
+            ) from exc
         account_secrets = [
             AccountSecret(
                 account=account,
@@ -290,7 +380,12 @@ class HttpCheckRunner:
                         client, account_secrets, confirm_lockout_test
                     )
                 else:
-                    raise HttpCheckError(f"Unsupported HTTP check profile: {profile}")
+                    raise HttpCheckError(
+                        f"Unsupported HTTP check profile: {profile}",
+                        code="invalid_profile",
+                        stage="initialization",
+                        hint="Choose a supported HTTP check profile and retry the scan.",
+                    )
             except HttpCheckLimitReached as exc:
                 self._notes.append(str(exc))
             await progress(90)
@@ -341,7 +436,12 @@ class HttpCheckRunner:
         cookies: dict[str, str] | None = None,
     ) -> httpx.Response | None:
         if method not in {"GET", "HEAD", "OPTIONS", "POST"}:
-            raise HttpCheckError("method is not allowed by PenPal")
+            raise HttpCheckError(
+                "method is not allowed by PenPal",
+                code="invalid_method",
+                stage=self._profile,
+                hint="Use only GET, HEAD, OPTIONS or POST in HTTP check rules.",
+            )
         if self._requests >= self._limits.max_requests:
             raise HttpCheckLimitReached(
                 f"request budget of {self._limits.max_requests} reached; remaining checks skipped"
@@ -408,6 +508,7 @@ class HttpCheckRunner:
                         )
                         await asyncio.sleep(1.0)
                         continue
+                    code, hint = _request_failure(exc, url)
                     if isinstance(exc, httpx.TimeoutException):
                         timeout = max(
                             1.0,
@@ -415,14 +516,25 @@ class HttpCheckRunner:
                         )
                         raise HttpCheckError(
                             f"HTTP request timed out after {timeout:g}s: "
-                            f"{path_label}"
+                            f"{path_label}",
+                            code=code,
+                            stage=self._profile,
+                            hint=hint,
                         ) from exc
                     raise HttpCheckError(
                         f"HTTP request failed for {path_label}: "
-                        f"{type(exc).__name__}"
+                        f"{_transport_detail(exc)}",
+                        code=code,
+                        stage=self._profile,
+                        hint=hint,
                     ) from exc
             if response is None:
-                raise HttpCheckError("HTTP request failed without a response")
+                raise HttpCheckError(
+                    "HTTP request failed without a response",
+                    code="http_request_failed",
+                    stage=self._profile,
+                    hint="Check target connectivity from the backend container and retry.",
+                )
             self._remember_cookies(response)
             location = response.headers.get("location")
             if (
