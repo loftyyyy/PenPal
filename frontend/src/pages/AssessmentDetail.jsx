@@ -77,14 +77,14 @@ export default function AssessmentDetail() {
     setScanPage(page)
   }
   const authPickerRef = useRef(null)
+  const openAuthPicker = () => authPickerRef.current?.click()
   const scopePaging = usePaged(scope, 8)
-  const scanPaging = usePaged(scans, 8)
 
   // State is only written once the requests settle; `loading` is derived from loadedFor.
   const load = () => Promise.all([
     penpalApi.getAssessment(id),
     penpalApi.scope(id),
-    penpalApi.scans(id, { page: 1, page_size: 20 }),
+    penpalApi.scans(id, { page: 1, page_size: SCANS_PAGE_SIZE }),
     penpalApi.dashboard(id),
   ]).then(
     ([assessmentResponse, scopeResponse, scanResponse, dashboardResponse]) => {
@@ -108,8 +108,7 @@ export default function AssessmentDetail() {
     if (!scans.some((scan) => scan.status === 'queued' || scan.status === 'running')) return
     const timer = setInterval(async () => {
       try {
-        const { data } = await penpalApi.scans(id, { page: 1, page_size: 20 })
-        setScans(data?.items ?? [])
+        await fetchScans(scanPage)
         const dashboard = await penpalApi.dashboard(id)
         setStats(dashboard.data)
       } catch {
@@ -117,7 +116,7 @@ export default function AssessmentDetail() {
       }
     }, 2500)
     return () => clearInterval(timer)
-  }, [id, scans])
+  }, [id, scans, scanPage]) // eslint-disable-line
 
   const documentUploaded = async (data) => {
     setAssessment(data)
@@ -217,8 +216,7 @@ export default function AssessmentDetail() {
         profile: scanType.profile,
         target,
       })
-      const { data } = await penpalApi.scans(id, { page: 1, page_size: 20 })
-      setScans(data?.items ?? [])
+      await fetchScans(1)
     } catch (e) {
       const parsed = parseApiError(e)
       setScanError({
@@ -420,9 +418,8 @@ export default function AssessmentDetail() {
             <EmptyState icon={Radar} title="No scans yet">Launch one above. Results show up here as they run.</EmptyState>
           ) : (
             <>
-              <>
             <ul className="ui-list">
-                {scanPaging.pageItems.map((scan) => {
+                {scans.map((scan) => {
                   const active = scan.status === 'running' || scan.status === 'queued'
                   return (
                     <li key={scan.id} className="flex-wrap">
@@ -446,8 +443,6 @@ export default function AssessmentDetail() {
                   )
                 })}
               </ul>
-              <Pagination page={scanPaging.page} pageSize={scanPaging.pageSize} total={scanPaging.total} onPageChange={scanPaging.setPage} />
-            </>
             <Pagination
               page={scanPage}
               pageSize={SCANS_PAGE_SIZE}

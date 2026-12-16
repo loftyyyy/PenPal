@@ -241,15 +241,16 @@ describe('assessment detail', () => {
     }))
     renderPage()
 
-    expect(await screen.findByText('Page 1 of 2')).toBeInTheDocument()
-    expect(screen.getByText('1–7 of 8')).toBeInTheDocument()
+    expect(await screen.findByText('1–7 of 8')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('#1')).toBeInTheDocument()
     expect(screen.queryByText('#8')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Next page' }))
 
     expect(penpalApi.scans).toHaveBeenCalledWith('7', { page: 2, page_size: 7 })
-    expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument()
+    expect(await screen.findByText('8–8 of 8')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('#8')).toBeInTheDocument()
     expect(screen.queryByText('#1')).not.toBeInTheDocument()
   })

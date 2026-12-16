@@ -198,12 +198,13 @@ describe('finding verification', () => {
     expect(screen.getByText('Interpretation 5')).toBeInTheDocument()
     expect(screen.getByText('Interpretation 4')).toBeInTheDocument()
     expect(screen.queryByText('Interpretation 3')).not.toBeInTheDocument()
-    expect(screen.getByText('Page 1 of 3')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('1–2 of 5')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Next page' }))
 
-    expect(screen.getByText('Page 2 of 3')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('3–4 of 5')).toBeInTheDocument()
     expect(screen.getByText('Interpretation 3')).toBeInTheDocument()
     expect(screen.getByText('Interpretation 2')).toBeInTheDocument()
     expect(screen.queryByText('Interpretation 5')).not.toBeInTheDocument()
