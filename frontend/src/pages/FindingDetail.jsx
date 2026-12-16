@@ -152,6 +152,10 @@ export default function FindingDetail() {
       }
       const { data } = await penpalApi.verifyFinding(id, payload)
       setFinding(data)
+      setLikelihood(data.likelihood ?? '')
+      setImpact(data.impact ?? '')
+      setRemediation(data.final_remediation ?? '')
+      setReason(data.rejection_reason ?? '')
       setSavedAt(new Date())
     } catch (e) {
       setFormError(getErrorMessage(e))
@@ -510,6 +514,11 @@ export default function FindingDetail() {
                 <span className="mb-1.5 block">{decision === 'false_positive' ? 'Reason (required, 10+ chars)' : 'Note'}</span>
                 <textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} className="w-full" />
               </label>
+            )}
+            {decision === 'false_positive' && reason.trim().length < 10 && (
+              <p className="ui-caption text-warning">
+                Enter at least 10 characters to save a false-positive decision.
+              </p>
             )}
             {formError && <p role="alert" className="text-danger">{formError}</p>}
             {savedAt && !formError && <p role="status" className="text-success">Verification saved.</p>}

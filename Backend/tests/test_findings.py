@@ -262,6 +262,23 @@ async def test_verify_rules_and_audit_history(
     assert rejected.json()["impact"] is None
     assert rejected.json()["verified_by"] == user.id
 
+    cleared = await client.patch(
+        f"/api/v1/findings/{finding.id}/verify",
+        headers=headers,
+        json={
+            "decision": "false_positive",
+            "reason": "Static demo page, not a real issue.",
+            "likelihood": 99,
+            "impact": 99,
+            "final_remediation": "Should be discarded.",
+        },
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["verification_status"] == "false_positive"
+    assert cleared.json()["likelihood"] is None
+    assert cleared.json()["impact"] is None
+    assert cleared.json()["final_remediation"] is None
+
     missing_pair = await client.patch(
         f"/api/v1/findings/{finding.id}/verify",
         headers=headers,
@@ -325,12 +342,12 @@ async def test_verify_rules_and_audit_history(
         .scalars()
         .all()
     )
-    assert len(rows) == 4
-    assert rows[1].details["previous"]["verification_status"] == "false_positive"
-    assert rows[1].details["new"]["verification_status"] == "confirmed"
-    assert rows[1].details["severity_source"] == "matrix"
-    assert rows[1].details["accepted_ai_remediation"] is False
+    assert len(rows) == 5
+    assert rows[2].details["previous"]["verification_status"] == "false_positive"
+    assert rows[2].details["new"]["verification_status"] == "confirmed"
     assert rows[2].details["severity_source"] == "matrix"
+    assert rows[2].details["accepted_ai_remediation"] is False
+    assert rows[3].details["severity_source"] == "matrix"
 
 
 async def test_confirmed_uses_likelihood_impact_matrix(

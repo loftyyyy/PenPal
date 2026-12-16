@@ -54,13 +54,9 @@ async def verify_finding(
             "final_severity is read-only; the server computes it from likelihood and "
             "impact"
         )
-    likelihood = validate_scale("likelihood", payload.likelihood)
-    impact = validate_scale("impact", payload.impact)
-    matrix_severity = (
-        severity_for_risk(likelihood, impact)
-        if likelihood is not None and impact is not None
-        else None
-    )
+    likelihood = None
+    impact = None
+    matrix_severity = None
     accepted_ai_remediation = False
 
     if decision == VerificationDecision.FALSE_POSITIVE:
@@ -76,6 +72,13 @@ async def verify_finding(
         finding.likelihood = None
         finding.impact = None
     elif decision == VerificationDecision.CONFIRMED:
+        likelihood = validate_scale("likelihood", payload.likelihood)
+        impact = validate_scale("impact", payload.impact)
+        matrix_severity = (
+            severity_for_risk(likelihood, impact)
+            if likelihood is not None and impact is not None
+            else None
+        )
         if likelihood is None or impact is None or matrix_severity is None:
             raise _invalid(
                 "A confirmed finding requires likelihood and impact (1-5)"
@@ -118,6 +121,13 @@ async def verify_finding(
         finding.likelihood = likelihood
         finding.impact = impact
     else:
+        likelihood = validate_scale("likelihood", payload.likelihood)
+        impact = validate_scale("impact", payload.impact)
+        matrix_severity = (
+            severity_for_risk(likelihood, impact)
+            if likelihood is not None and impact is not None
+            else None
+        )
         finding.verification_status = VerificationStatus.NEEDS_RETEST
         finding.final_severity = matrix_severity
         finding.final_remediation = (

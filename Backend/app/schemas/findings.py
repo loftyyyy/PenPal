@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.db.enums import (
     EvidenceType,
@@ -129,6 +129,18 @@ class FindingVerify(BaseModel):
     )
     final_remediation: str | None = Field(default=None, max_length=20_000)
     reason: str | None = Field(default=None, max_length=5000)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _clear_score_fields_for_false_positive(cls, data: object) -> object:
+        if isinstance(data, dict) and str(data.get("decision", "")).strip().lower() == (
+            VerificationDecision.FALSE_POSITIVE.value
+        ):
+            data = dict(data)
+            data["likelihood"] = None
+            data["impact"] = None
+            data["final_remediation"] = None
+        return data
 
 
 class EvidenceOut(BaseModel):

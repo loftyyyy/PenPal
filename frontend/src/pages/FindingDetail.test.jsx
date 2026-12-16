@@ -127,6 +127,54 @@ describe('finding verification', () => {
     await user.selectOptions(screen.getByLabelText('Decision'), 'false_positive')
     const save = screen.getByRole('button', { name: 'Save verification' })
     expect(save).toBeDisabled()
+    expect(
+      screen.getByText('Enter at least 10 characters to save a false-positive decision.'),
+    ).toBeInTheDocument()
+  })
+
+  it('saves a false positive decision and clears score fields', async () => {
+    const user = userEvent.setup()
+    penpalApi.finding.mockResolvedValue({
+      data: {
+        ...finding,
+        verification_status: 'confirmed',
+        likelihood: 4,
+        impact: 5,
+      },
+    })
+    penpalApi.verifyFinding.mockResolvedValue({
+      data: {
+        ...finding,
+        verification_status: 'false_positive',
+        likelihood: null,
+        impact: null,
+        final_remediation: null,
+        rejection_reason: 'Static demo page, not a real issue.',
+      },
+    })
+    renderPage()
+
+    await screen.findByText('Missing CSP')
+    await user.selectOptions(screen.getByLabelText('Decision'), 'false_positive')
+    await user.type(
+      screen.getByLabelText('Reason (required, 10+ chars)'),
+      'Static demo page, not a real issue.',
+    )
+    const save = screen.getByRole('button', { name: 'Save verification' })
+    expect(save).toBeEnabled()
+    await user.click(save)
+
+    expect(penpalApi.verifyFinding).toHaveBeenCalledWith('9', {
+      decision: 'false_positive',
+      likelihood: null,
+      impact: null,
+      final_remediation: null,
+      reason: 'Static demo page, not a real issue.',
+    })
+    expect(await screen.findByText('Verification saved.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Likelihood')).toHaveValue('')
+    expect(screen.getByLabelText('Impact')).toHaveValue('')
+    expect(screen.queryByText(/Score 4 × 5/)).not.toBeInTheDocument()
   })
 
   it('shows AI output as readable sections with a JSON toggle', async () => {
