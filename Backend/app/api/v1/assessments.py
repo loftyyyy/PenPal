@@ -131,12 +131,13 @@ async def confirm_authorization(
 @router.post(
     "/{assessment_id}/authorization-document",
     response_model=AssessmentOut,
-    summary="Upload the signed authorization document",
+    summary="Upload the signed authorization document and confirm authorization",
     description=(
         "One file (pdf, png, jpg, jpeg). It is size-limited, checked against its "
         "extension, MIME type and file signature, stored under a random name and "
-        "hashed. Its file name becomes the authorization reference. Replacing a "
-        "document clears an earlier authorization confirmation."
+        "hashed. Its file name becomes the authorization reference, and the upload "
+        "confirms authorization (a draft becomes ready). Replacing the letter "
+        "re-confirms it with the new file."
     ),
 )
 async def upload_authorization_document(

@@ -12,6 +12,8 @@ import { penpalApi } from '../services/penpalApi'
 import { useAssessments } from '../context/assessments'
 import Card, { Panel } from '../components/common/Card'
 import ClampText from '../components/common/ClampText'
+import Pagination from '../components/common/Pagination'
+import usePaged from '../hooks/usePaged'
 import { SeverityLabel, StatusLabel } from '../components/findings/FindingLabels'
 
 const AI_RISK_ESTIMATE = {
@@ -53,6 +55,7 @@ export default function FindingDetail() {
   useAssessments()
   const [finding, setFinding] = useState(null)
   const [evidence, setEvidence] = useState([])
+  const evidencePaging = usePaged(evidence, 5, id)
   const [analyses, setAnalyses] = useState([])
   const [matrix, setMatrix] = useState(null)
   const [reloading, setReloading] = useState(false)
@@ -284,8 +287,9 @@ export default function FindingDetail() {
             {evidence.length === 0 ? (
               <EmptyState icon={FileSearch}>No evidence attached to this finding.</EmptyState>
             ) : (
+              <>
               <ul className="divide-y divide-(--color-border)">
-                {evidence.map((item) => (
+                {evidencePaging.pageItems.map((item) => (
                   <li key={item.id} className="px-4.5 py-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
@@ -317,6 +321,8 @@ export default function FindingDetail() {
                   </li>
                 ))}
               </ul>
+              <Pagination page={evidencePaging.page} pageSize={evidencePaging.pageSize} total={evidencePaging.total} onPageChange={evidencePaging.setPage} />
+              </>
             )}
           </Card>
 

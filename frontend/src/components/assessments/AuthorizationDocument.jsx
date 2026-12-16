@@ -1,22 +1,23 @@
 import { useRef, useState } from 'react'
 import { FileText, Loader2, Upload } from 'lucide-react'
-import Modal from '../common/Modal'
 import { penpalApi } from '../../services/penpalApi'
 import { getErrorMessage } from '../../utils/errors'
 import { AUTH_DOC_ACCEPT, formatBytes, validateAuthorizationFile } from '../../utils/authorizationDocument'
 
-/** The signed authorization letter: shows it, downloads it, uploads or replaces it. */
-export default function AuthorizationDocument({ assessment, onUploaded, initialError = '' }) {
-  const inputRef = useRef(null)
+/**
+ * The signed authorization letter: shows it, downloads it, uploads or replaces it.
+ * Uploading confirms authorization on the backend. `inputRef` lets the page open the picker.
+ */
+export default function AuthorizationDocument({ assessment, onUploaded, initialError = '', inputRef: externalRef }) {
+  const ownRef = useRef(null)
+  const inputRef = externalRef ?? ownRef
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState(initialError)
-  const [pendingFile, setPendingFile] = useState(null)
 
   const hasDocument = Boolean(assessment.authorization_file_name)
   const archived = assessment.status === 'archived'
 
   const upload = async (file) => {
-    setPendingFile(null)
     setUploading(true)
     setError('')
     try {
@@ -38,9 +39,7 @@ export default function AuthorizationDocument({ assessment, onUploaded, initialE
       setError(problem)
       return
     }
-    // Replacing a confirmed letter clears the confirmation, so ask first.
-    if (assessment.authorization_confirmed) setPendingFile(file)
-    else upload(file)
+    upload(file)
   }
 
   const download = async () => {
@@ -103,22 +102,6 @@ export default function AuthorizationDocument({ assessment, onUploaded, initialE
       </div>
       {error && <p role="alert" className="mt-1 text-danger">{error}</p>}
 
-      <Modal
-        open={Boolean(pendingFile)}
-        onClose={() => setPendingFile(null)}
-        size="sm"
-        title="Replace authorization letter"
-        footer={(
-          <>
-            <button type="button" onClick={() => setPendingFile(null)} data-variant="outline">Cancel</button>
-            <button type="button" onClick={() => upload(pendingFile)} data-variant="primary">Replace</button>
-          </>
-        )}
-      >
-        <p className="text-text-secondary">
-          Authorization will need to be confirmed again before any scan runs.
-        </p>
-      </Modal>
     </div>
   )
 }

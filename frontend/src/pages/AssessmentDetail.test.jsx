@@ -82,29 +82,31 @@ describe('assessment detail', () => {
     expect(await screen.findByText('Authorization confirmed.')).toBeInTheDocument()
   })
 
-  it('needs an uploaded letter before authorization can be confirmed', async () => {
+  it('confirms authorization by uploading the signed letter', async () => {
     const user = userEvent.setup()
     const withoutLetter = { ...assessment, authorization_file_name: null, authorization_file_size: null }
     penpalApi.getAssessment.mockResolvedValue({ data: withoutLetter })
-    penpalApi.uploadAuthorizationDocument.mockResolvedValue({ data: assessment })
+    penpalApi.uploadAuthorizationDocument.mockResolvedValue({
+      data: { ...assessment, authorization_confirmed: true, status: 'ready' },
+    })
     const { container } = renderPage()
 
-    const confirm = await screen.findByRole('button', { name: 'Confirm authorization' })
-    expect(confirm).toBeDisabled()
-    expect(screen.getByText('No signed letter uploaded.')).toBeInTheDocument()
+    expect(await screen.findByText('No signed letter uploaded.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm authorization' })).not.toBeInTheDocument()
 
     const file = new File(['%PDF-1.7'], 'signed-letter.pdf', { type: 'application/pdf' })
     await user.upload(container.querySelector('input[type="file"]'), file)
 
     expect(penpalApi.uploadAuthorizationDocument).toHaveBeenCalledWith(7, file)
-    expect(await screen.findByRole('button', { name: /signed-letter\.pdf/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Confirm authorization' })).toBeEnabled()
+    expect(penpalApi.confirmAuthorization).not.toHaveBeenCalled()
+    expect(await screen.findByText('Authorization confirmed.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /signed-letter\.pdf/ })).toBeInTheDocument()
   })
 
   it('rejects an unsupported letter file without uploading it', async () => {
     const user = userEvent.setup({ applyAccept: false })
     const { container } = renderPage()
-    await screen.findByRole('button', { name: 'Confirm authorization' })
+    await screen.findByText('Authorization not confirmed')
 
     const file = new File(['hello'], 'letter.txt', { type: 'text/plain' })
     await user.upload(container.querySelector('input[type="file"]'), file)

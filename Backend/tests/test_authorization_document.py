@@ -77,7 +77,33 @@ async def test_rejects_bad_files(client, db) -> None:
     assert missing.status_code == 404
 
 
-async def test_replacing_document_clears_confirmation(client, db) -> None:
+async def test_upload_confirms_authorization(client, db) -> None:
+    user = await create_user(db, email="assessor@example.test")
+    assessment = await create_assessment(db, user=user)
+    headers = await login_headers(client, user.email)
+    assert assessment.authorization_confirmed is False
+
+    response = await client.post(
+        f"/api/v1/assessments/{assessment.id}/authorization-document",
+        headers=headers,
+        files={"file": ("letter.pdf", PDF, "application/pdf")},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["authorization_confirmed"] is True
+    assert body["authorization_confirmed_by"] == user.id
+    assert body["authorization_confirmed_at"] is not None
+    assert body["status"] == "ready"
+
+    audit = await client.get(
+        f"/api/v1/assessments/{assessment.id}/audit-log",
+        headers=headers,
+        params={"action": "assessment.authorization_confirmed"},
+    )
+    assert audit.json()["total"] == 1
+
+
+async def test_replacing_document_keeps_it_confirmed(client, db) -> None:
     user = await create_user(db, email="assessor@example.test")
     assessment = await create_assessment(db, user=user, authorized=True)
     headers = await login_headers(client, user.email)
@@ -89,17 +115,9 @@ async def test_replacing_document_clears_confirmation(client, db) -> None:
     )
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["authorization_confirmed"] is False
-    assert body["authorization_confirmed_at"] is None
-    assert body["status"] == "draft"
-
-    confirmed = await client.post(
-        f"/api/v1/assessments/{assessment.id}/confirm-authorization",
-        headers=headers,
-        json={},
-    )
-    assert confirmed.status_code == 200
-    assert confirmed.json()["authorization_reference"] == "new.png"
+    assert body["authorization_confirmed"] is True
+    assert body["authorization_reference"] == "new.png"
+    assert body["status"] == "ready"
 
 
 async def test_archived_assessment_rejects_upload(client, db) -> None:

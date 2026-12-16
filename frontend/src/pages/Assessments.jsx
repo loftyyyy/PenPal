@@ -108,7 +108,7 @@ function NewAssessmentModal({ onClose, onCreated }) {
     >
       {error && <p role="alert" className="ui-alert ui-alert--danger mb-4 text-danger">{error}</p>}
       <form id="new-assessment-form" onSubmit={handleSubmit} className="space-y-4">
-        <p className="text-text-muted">Fields marked optional can be filled in later. Scans stay blocked until authorization is confirmed.</p>
+        <p className="text-text-muted">Fields marked optional can be filled in later. The signed letter confirms authorization and unlocks scans.</p>
         <label className="block">
           <span className="mb-1.5 block">Name</span>
           <input required maxLength={200} placeholder="LSRS Final Assessment" value={form.name} onChange={set('name')} className="w-full" />

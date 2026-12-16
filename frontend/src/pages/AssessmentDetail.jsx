@@ -12,6 +12,8 @@ import { penpalApi } from '../services/penpalApi'
 import { useAssessments } from '../context/assessments'
 import Card from '../components/common/Card'
 import StatGrid from '../components/common/StatGrid'
+import Pagination from '../components/common/Pagination'
+import usePaged from '../hooks/usePaged'
 import AuthorizationDocument from '../components/assessments/AuthorizationDocument'
 
 const SCAN_TYPES = [
@@ -63,12 +65,15 @@ export default function AssessmentDetail() {
   const [dryRunResult, setDryRunResult] = useState(null)
   const [scanLaunching, setScanLaunching] = useState(null)
   const [scanError, setScanError] = useState(null)
+  const authPickerRef = useRef(null)
+  const scopePaging = usePaged(scope, 8)
+  const scanPaging = usePaged(scans, 8)
 
   // State is only written once the requests settle; `loading` is derived from loadedFor.
   const load = () => Promise.all([
     penpalApi.getAssessment(id),
     penpalApi.scope(id),
-    penpalApi.scans(id, { page: 1, page_size: 20 }),
+    penpalApi.scans(id, { page: 1, page_size: 100 }),
     penpalApi.dashboard(id),
   ]).then(
     ([assessmentResponse, scopeResponse, scanResponse, dashboardResponse]) => {
@@ -90,7 +95,7 @@ export default function AssessmentDetail() {
     if (!scans.some((scan) => scan.status === 'queued' || scan.status === 'running')) return
     const timer = setInterval(async () => {
       try {
-        const { data } = await penpalApi.scans(id, { page: 1, page_size: 20 })
+        const { data } = await penpalApi.scans(id, { page: 1, page_size: 100 })
         setScans(data?.items ?? [])
         const dashboard = await penpalApi.dashboard(id)
         setStats(dashboard.data)
@@ -101,9 +106,15 @@ export default function AssessmentDetail() {
     return () => clearInterval(timer)
   }, [id, scans])
 
+  const openAuthPicker = () => {
+    setScanError(null)
+    authPickerRef.current?.click()
+  }
+
   const documentUploaded = async (data) => {
     setAssessment(data)
     setAuthError('')
+    setScanError(null)
     await refreshAssessments()
   }
 
@@ -198,7 +209,7 @@ export default function AssessmentDetail() {
         profile: scanType.profile,
         target,
       })
-      const { data } = await penpalApi.scans(id, { page: 1, page_size: 20 })
+      const { data } = await penpalApi.scans(id, { page: 1, page_size: 100 })
       setScans(data?.items ?? [])
     } catch (e) {
       const parsed = parseApiError(e)
@@ -250,7 +261,7 @@ export default function AssessmentDetail() {
             <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
             Authorization confirmed.
           </span>
-          <AuthorizationDocument assessment={assessment} onUploaded={documentUploaded} initialError={uploadError} />
+          <AuthorizationDocument assessment={assessment} onUploaded={documentUploaded} initialError={uploadError} inputRef={authPickerRef} />
         </div>
       ) : (
         <div className="ui-alert ui-alert--warning">
@@ -260,23 +271,19 @@ export default function AssessmentDetail() {
               <div className="min-w-0">
                 <p className="font-medium text-text-primary">Authorization not confirmed</p>
                 <p className="text-text-secondary">
-                  {hasDocument
-                    ? 'Check the signed letter, then confirm. Scans stay blocked until you do.'
-                    : 'Upload the signed authorization letter. Scans stay blocked until it is confirmed.'}
+                  Upload the signed authorization letter to confirm authorization. Scans stay blocked until then.
                 </p>
                 <div className="mt-2">
-                  <AuthorizationDocument assessment={assessment} onUploaded={documentUploaded} initialError={uploadError} />
+                  <AuthorizationDocument assessment={assessment} onUploaded={documentUploaded} initialError={uploadError} inputRef={authPickerRef} />
                 </div>
               </div>
             </div>
-            <button
-              onClick={confirmAuth}
-              disabled={confirming || !hasDocument}
-              title={hasDocument ? undefined : 'Upload the signed letter first'}
-              data-variant="primary"
-            >
-              {confirming ? 'Confirming…' : 'Confirm authorization'}
-            </button>
+            {/* Older assessments may hold a letter that was never confirmed. */}
+            {hasDocument && (
+              <button onClick={confirmAuth} disabled={confirming} data-variant="primary">
+                {confirming ? 'Confirming…' : 'Confirm authorization'}
+              </button>
+            )}
           </div>
           {authError && <p role="alert" className="mt-2 text-danger">{authError}</p>}
         </div>
@@ -293,23 +300,26 @@ export default function AssessmentDetail() {
           {scope.length === 0 ? (
             <p className="px-4.5 py-6 text-center text-text-muted">No scope rules yet. Add the first one below.</p>
           ) : (
-            <ul className="ui-list">
-              {scope.map((entry) => (
-                <li key={entry.id}>
-                  <span className="flex min-w-0 items-center gap-3">
-                    <span
-                      className="ui-dot w-16 shrink-0 text-[12px]"
-                      style={{ '--dot': entry.in_scope ? 'var(--color-success)' : 'var(--color-danger)' }}
-                    >
-                      {entry.in_scope ? 'In scope' : 'Excluded'}
+            <>
+              <ul className="ui-list">
+                {scopePaging.pageItems.map((entry) => (
+                  <li key={entry.id}>
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span
+                        className="ui-dot w-16 shrink-0 text-[12px]"
+                        style={{ '--dot': entry.in_scope ? 'var(--color-success)' : 'var(--color-danger)' }}
+                      >
+                        {entry.in_scope ? 'In scope' : 'Excluded'}
+                      </span>
+                      <span className="truncate font-mono text-[12px] text-text-primary">{entry.value}</span>
+                      <span className="shrink-0 text-[12px] text-text-muted">{labelize(entry.kind)}</span>
                     </span>
-                    <span className="truncate font-mono text-[12px] text-text-primary">{entry.value}</span>
-                    <span className="shrink-0 text-[12px] text-text-muted">{labelize(entry.kind)}</span>
-                  </span>
-                  <button type="button" onClick={() => setPendingRemoval(entry)} data-variant="ghost">Remove</button>
-                </li>
-              ))}
-            </ul>
+                    <button type="button" onClick={() => setPendingRemoval(entry)} data-variant="ghost">Remove</button>
+                  </li>
+                ))}
+              </ul>
+              <Pagination page={scopePaging.page} pageSize={scopePaging.pageSize} total={scopePaging.total} onPageChange={scopePaging.setPage} />
+            </>
           )}
 
           <form onSubmit={addScope} className="flex flex-wrap items-end gap-2 border-t border-border px-4.5 py-4">
@@ -375,7 +385,7 @@ export default function AssessmentDetail() {
         {/* Scans */}
         <Card
           title="Scans"
-          description={authorized ? 'Every scan is checked against scope first.' : 'Confirm authorization to unlock scans.'}
+          description={authorized ? 'Every scan is checked against scope first.' : 'Upload the signed authorization letter to unlock scans.'}
           actions={<button type="button" onClick={load} data-variant="ghost">Refresh</button>}
         >
 
@@ -401,31 +411,34 @@ export default function AssessmentDetail() {
           {scans.length === 0 ? (
             <EmptyState icon={Radar} title="No scans yet">Launch one above. Results show up here as they run.</EmptyState>
           ) : (
-            <ul className="ui-list">
-              {scans.map((scan) => {
-                const active = scan.status === 'running' || scan.status === 'queued'
-                return (
-                  <li key={scan.id} className="flex-wrap">
-                    <span className="min-w-0">
-                      <span className="block font-medium text-text-primary">
-                        {labelize(scan.tool)} <span className="font-normal text-text-muted">{labelize(scan.profile)}</span>
-                      </span>
-                      <span className="block font-mono text-[12px] text-text-muted">#{scan.id}</span>
-                    </span>
-                    <span className="flex items-center gap-3">
-                      {active && (
-                        <span className="ui-bar w-24" aria-label={`${scan.progress}% complete`}>
-                          <span style={{ width: `${scan.progress ?? 0}%`, background: 'var(--color-info)' }} />
+            <>
+              <ul className="ui-list">
+                {scanPaging.pageItems.map((scan) => {
+                  const active = scan.status === 'running' || scan.status === 'queued'
+                  return (
+                    <li key={scan.id} className="flex-wrap">
+                      <span className="min-w-0">
+                        <span className="block font-medium text-text-primary">
+                          {labelize(scan.tool)} <span className="font-normal text-text-muted">{labelize(scan.profile)}</span>
                         </span>
-                      )}
-                      <span className="ui-dot whitespace-nowrap text-[12px]" style={{ '--dot': SCAN_STATUS_COLOR[scan.status] }}>
-                        {labelize(scan.status)}{active ? ` · ${scan.progress ?? 0}%` : ''}
+                        <span className="block font-mono text-[12px] text-text-muted">#{scan.id}</span>
                       </span>
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
+                      <span className="flex items-center gap-3">
+                        {active && (
+                          <span className="ui-bar w-24" aria-label={`${scan.progress}% complete`}>
+                            <span style={{ width: `${scan.progress ?? 0}%`, background: 'var(--color-info)' }} />
+                          </span>
+                        )}
+                        <span className="ui-dot whitespace-nowrap text-[12px]" style={{ '--dot': SCAN_STATUS_COLOR[scan.status] }}>
+                          {labelize(scan.status)}{active ? ` · ${scan.progress ?? 0}%` : ''}
+                        </span>
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+              <Pagination page={scanPaging.page} pageSize={scanPaging.pageSize} total={scanPaging.total} onPageChange={scanPaging.setPage} />
+            </>
           )}
         </Card>
       </div>
@@ -434,7 +447,8 @@ export default function AssessmentDetail() {
         errorInfo={scanError}
         onClose={() => setScanError(null)}
         onAdjustScope={handleAdjustScope}
-        onConfirmAuth={confirmAuth}
+        onConfirmAuth={hasDocument ? confirmAuth : openAuthPicker}
+        confirmAuthLabel={hasDocument ? 'Confirm authorization' : 'Upload authorization letter'}
       />
 
       <Modal
