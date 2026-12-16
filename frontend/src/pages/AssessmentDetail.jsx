@@ -36,8 +36,65 @@ const SCAN_STATUS_COLOR = {
   cancelled: 'var(--color-text-muted)',
 }
 
+const SCAN_DISPLAY_LABELS = {
+  'nmap:quick': 'Nmap Quick',
+  'nmap:standard': 'Nmap Standard',
+  'nmap:full_tcp': 'Nmap Full TCP',
+  'zap:baseline': 'ZAP Baseline',
+  'zap:active_limited': 'ZAP Active Limited',
+  'http_checks:config_baseline': 'HTTP Config Baseline',
+  'http_checks:session': 'HTTP Session',
+  'http_checks:access_control': 'HTTP Access Control',
+  'http_checks:auth_limited': 'HTTP Auth Limited',
+  'dig:default': 'dig',
+  'whois:default': 'WHOIS',
+  'whatweb:default': 'WhatWeb',
+  'curl:default': 'curl',
+}
+
 const DRY_RUN_TOOLS = ['http_checks', 'nmap', 'zap', 'whatweb', 'curl', 'dig', 'whois']
 const SCOPE_KINDS = ['host', 'ip', 'cidr', 'url_prefix', 'port']
+
+function scanDisplayName(scan) {
+  if (!scan) return 'Scan'
+  const key = `${scan.tool}:${scan.profile}`
+  if (SCAN_DISPLAY_LABELS[key]) return SCAN_DISPLAY_LABELS[key]
+  const tool = scan.tool === 'http_checks' ? 'HTTP' : labelize(scan.tool)
+  return `${tool} ${labelize(scan.profile)}`.trim()
+}
+
+function scanFindingCount(scan) {
+  if (Number.isFinite(scan?.finding_count)) return scan.finding_count
+  const summary = scan?.parameters?.result_summary
+  if (Number.isFinite(summary?.findings)) return summary.findings
+  if (Number.isFinite(summary?.alerts)) return summary.alerts
+  return 0
+}
+
+function scanFailureErrorInfo(scan) {
+  const failure = scan?.failure && typeof scan.failure === 'object' ? scan.failure : {}
+  const reason = failure.reason || scan?.error || 'The scan failed without an error message.'
+  const stage = failure.stage || null
+  const hint = failure.hint || null
+  return {
+    isExecutionFailure: true,
+    status: null,
+    code: failure.code || 'scan_failed',
+    message: reason,
+    tool: scan?.tool ?? null,
+    profile: scan?.profile ?? null,
+    scanLabel: scanDisplayName(scan),
+    target: scan?.target ?? null,
+    stage,
+    hint,
+    reasons: [reason],
+    diagnostics: [],
+    guidance: hint ? [hint] : [],
+    expectedScope: [],
+    targetFormat: null,
+    isScopeViolation: failure.code === 'scope_violation',
+  }
+}
 
 export default function AssessmentDetail() {
   const { id } = useParams()
@@ -228,6 +285,7 @@ export default function AssessmentDetail() {
 
   const authorized = assessment.authorization_confirmed
   const hasDocument = Boolean(assessment.authorization_file_name)
+  const latestScan = scans[0] ?? null
   const figures = [
     { label: 'Findings', value: stats?.total_findings ?? 0, to: '/findings' },
     { label: 'Confirmed', value: stats?.status_counts?.confirmed ?? 0, to: '/findings?status=confirmed' },
@@ -398,6 +456,47 @@ export default function AssessmentDetail() {
             ))}
           </div>
 
+          {latestScan?.status === 'completed' && (
+            <div role="status" className="ui-alert ui-alert--success mx-4.5 mt-4 flex flex-wrap items-center justify-between gap-2">
+              <p className="font-medium text-text-primary">
+                {scanDisplayName(latestScan)} found {scanFindingCount(latestScan)} findings!
+              </p>
+              <span className="text-[12px] text-text-secondary">Scan #{latestScan.id}</span>
+            </div>
+          )}
+
+          {latestScan?.status === 'failed' && (
+            <div role="alert" className="ui-alert ui-alert--danger mx-4.5 mt-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <p className="font-medium text-text-primary">
+                    {scanDisplayName(latestScan)} failed
+                    {latestScan.failure?.stage ? ` at ${labelize(latestScan.failure.stage)}` : ''}
+                  </p>
+                  <p className="break-words text-text-secondary">
+                    {latestScan.failure?.reason || latestScan.error || 'The scan failed without an error message.'}
+                  </p>
+                  {latestScan.failure?.hint && (
+                    <p className="text-text-secondary">{latestScan.failure.hint}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  data-variant="outline"
+                  onClick={() => setScanError(scanFailureErrorInfo(latestScan))}
+                >
+                  View error details
+                </button>
+              </div>
+            </div>
+          )}
+
+          {latestScan?.status === 'cancelled' && (
+            <div role="status" className="ui-alert ui-alert--info mx-4.5 mt-4">
+              {scanDisplayName(latestScan)} was cancelled.
+            </div>
+          )}
+
           {scans.length === 0 ? (
             <EmptyState icon={Radar} title="No scans yet">Launch one above. Results show up here as they run.</EmptyState>
           ) : (
@@ -408,15 +507,30 @@ export default function AssessmentDetail() {
                   <li key={scan.id} className="flex-wrap">
                     <span className="min-w-0">
                       <span className="block font-medium text-text-primary">
-                        {labelize(scan.tool)} <span className="font-normal text-text-muted">{labelize(scan.profile)}</span>
+                        {scanDisplayName(scan)}
                       </span>
                       <span className="block font-mono text-[12px] text-text-muted">#{scan.id}</span>
+                      {scan.status === 'failed' && (
+                        <span className="mt-1 block break-words text-[12px] text-danger">
+                          {scan.failure?.reason || scan.error || 'The scan failed without an error message.'}
+                        </span>
+                      )}
                     </span>
                     <span className="flex items-center gap-3">
                       {active && (
                         <span className="ui-bar w-24" aria-label={`${scan.progress}% complete`}>
                           <span style={{ width: `${scan.progress ?? 0}%`, background: 'var(--color-info)' }} />
                         </span>
+                      )}
+                      {scan.status === 'failed' && (
+                        <button
+                          type="button"
+                          data-variant="ghost"
+                          aria-label={`Error details for scan #${scan.id}`}
+                          onClick={() => setScanError(scanFailureErrorInfo(scan))}
+                        >
+                          Details
+                        </button>
                       )}
                       <span className="ui-dot whitespace-nowrap text-[12px]" style={{ '--dot': SCAN_STATUS_COLOR[scan.status] }}>
                         {labelize(scan.status)}{active ? ` · ${scan.progress ?? 0}%` : ''}

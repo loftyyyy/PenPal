@@ -70,6 +70,8 @@ class ScanOut(BaseModel):
     finished_at: datetime | None
     duration_seconds: float | None
     error: str | None
+    finding_count: int = 0
+    failure: dict[str, Any] | None = None
     raw_output_sha256: str | None
     has_raw_output: bool
     tool_version: str | None

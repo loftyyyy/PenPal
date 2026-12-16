@@ -22,8 +22,9 @@ from app.services import http_checks as service
 from app.services.credentials import decrypt_secret
 from app.services.finding_normalizer import normalize_http_checks_result
 from app.services.sanitizer import redact_known_secrets
+from app.services.scan_manager import ScanManager
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.utils import add_scope, create_assessment, create_user, login_headers
 
@@ -263,6 +264,42 @@ async def test_config_baseline_findings_and_evidence(
     assert evidence_rows
     assert any("CURL EQUIVALENT" in (row.content or "") for row in evidence_rows)
     assert all("secret-pass" not in (row.content or "") for row in evidence_rows)
+
+
+async def test_config_baseline_scan_manager_completes_and_records_findings(
+    db: AsyncSession, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    user = await create_user(db, email="http-manager@example.test")
+    assessment = await create_assessment(db, user=user, authorized=True)
+    await add_scope(db, assessment, ScopeKind.HOST, "127.0.0.1")
+    scan = await _scan(db, assessment)
+    scan.status = ScanStatus.QUEUED
+    scan.progress = 0
+    scan.parameters = {"ports": []}
+    await db.commit()
+    calls: list[httpx.Request] = []
+    runner = service.HttpCheckRunner(
+        get_settings(), session_factory, transport=httpx.MockTransport(_handler(calls))
+    )
+    manager = ScanManager(
+        session_factory, get_settings(), http_check_runner=runner
+    )
+    try:
+        await manager.execute(scan.id)
+    finally:
+        await manager.shutdown()
+
+    await db.refresh(scan)
+    assert scan.status == ScanStatus.COMPLETED
+    assert scan.error is None
+    count = int(
+        await db.scalar(
+            select(func.count(Finding.id)).where(Finding.scan_id == scan.id)
+        )
+        or 0
+    )
+    assert count >= 5
+    assert scan.parameters["result_summary"] == {"findings": count}
 
 
 async def test_session_and_access_control_findings(

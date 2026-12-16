@@ -14,7 +14,7 @@ from app.core.errors import (
     ScopeViolationError,
 )
 from app.db.enums import NmapProfile, ScanStatus, ScanTool, ZapProfile
-from app.db.models import Assessment, Scan, User
+from app.db.models import Assessment, Finding, Scan, User
 from app.schemas.scans import ScanCreate
 from app.services import audit
 from app.services.assessments import check_scope, validate_ports
@@ -191,3 +191,20 @@ async def get_scan(db: AsyncSession, scan_id: int) -> Scan:
     if scan is None:
         raise NotFoundError("Scan", scan_id)
     return scan
+
+
+async def finding_counts_by_scan(
+    db: AsyncSession, scan_ids: list[int]
+) -> dict[int, int]:
+    if not scan_ids:
+        return {}
+    rows = await db.execute(
+        select(Finding.scan_id, func.count(Finding.id))
+        .where(Finding.scan_id.in_(scan_ids))
+        .group_by(Finding.scan_id)
+    )
+    return {
+        int(scan_id): int(count)
+        for scan_id, count in rows.all()
+        if scan_id is not None
+    }

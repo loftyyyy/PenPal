@@ -218,6 +218,76 @@ describe('assessment detail', () => {
     alertSpy.mockRestore()
   })
 
+  it('shows a completion banner with the actual ZAP baseline finding count', async () => {
+    const confirmed = { ...assessment, authorization_confirmed: true }
+    penpalApi.getAssessment.mockResolvedValue({ data: confirmed })
+    penpalApi.scans.mockResolvedValue({
+      data: {
+        items: [
+          {
+            id: 46,
+            tool: 'zap',
+            profile: 'baseline',
+            target: 'http://target:3000/',
+            status: 'completed',
+            progress: 100,
+            finding_count: 3,
+            parameters: { result_summary: { alerts: 5 } },
+          },
+        ],
+      },
+    })
+    renderPage()
+
+    expect(await screen.findByText('ZAP Baseline found 3 findings!')).toBeInTheDocument()
+  })
+
+  it('shows structured failure details for failed scans', async () => {
+    const user = userEvent.setup()
+    const confirmed = { ...assessment, authorization_confirmed: true }
+    penpalApi.getAssessment.mockResolvedValue({ data: confirmed })
+    penpalApi.scans.mockResolvedValue({
+      data: {
+        items: [
+          {
+            id: 48,
+            tool: 'http_checks',
+            profile: 'config_baseline',
+            target: 'https://example.test/',
+            status: 'failed',
+            progress: 10,
+            error: 'HTTP request failed for /: ConnectError (Connection refused)',
+            failure: {
+              code: 'target_unreachable',
+              stage: 'config_baseline',
+              reason: 'HTTP request failed for /: ConnectError (Connection refused)',
+              hint: 'Could not connect to https://example.test/ from the backend container.',
+            },
+            parameters: {},
+          },
+        ],
+      },
+    })
+    renderPage()
+
+    expect(
+      await screen.findByText('HTTP Config Baseline failed at Config Baseline'),
+    ).toBeInTheDocument()
+    const alert = screen.getByRole('alert')
+    expect(within(alert).getByText(/ConnectError/)).toBeInTheDocument()
+    expect(within(alert).getByText(/Could not connect/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'View error details' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Scan failed')).toBeInTheDocument()
+    expect(within(dialog).getByText('config_baseline')).toBeInTheDocument()
+    expect(within(dialog).getByText('target_unreachable')).toBeInTheDocument()
+    expect(within(dialog).getByText('https://example.test/')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(/Could not connect to https:\/\/example\.test\//),
+    ).toBeInTheDocument()
+  })
+
   it('uses a styled confirmation modal to remove a scope rule', async () => {
     const user = userEvent.setup()
     penpalApi.scope.mockResolvedValue({

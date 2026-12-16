@@ -52,5 +52,10 @@ class Scan(TimestampMixin, Base):
     def has_raw_output(self) -> bool:
         return bool(self.raw_output_path)
 
+    @property
+    def failure(self) -> dict[str, Any] | None:
+        failure = (self.parameters or {}).get("failure")
+        return failure if isinstance(failure, dict) else None
+
     def __repr__(self) -> str:  # pragma: no cover
         return f"Scan(id={self.id!r}, tool={self.tool!r}, status={self.status!r})"

@@ -20,11 +20,13 @@ export default function ScanErrorModal({
   const tool = errorInfo.tool
   const profile = errorInfo.profile
   const target = errorInfo.target
+  const stage = errorInfo.stage
   const diagnostics = errorInfo.diagnostics ?? []
   const reasons = errorInfo.reasons ?? []
   const guidance = errorInfo.guidance ?? []
   const expectedScope = errorInfo.expectedScope ?? errorInfo.expected_scope ?? []
   const targetFormat = errorInfo.targetFormat ?? errorInfo.target_format
+  const isExecutionFailure = errorInfo.isExecutionFailure ?? false
   const isScopeViolation = errorInfo.isScopeViolation
     ?? diagnostics.some((item) => item.code === 'no_scope_match')
     ?? false
@@ -41,9 +43,12 @@ export default function ScanErrorModal({
     || 'The target could not be approved for this scan.'
   const recommendedStep = guidance[0]
     || diagnostics.find((item) => item.fix)?.fix
-    || (isScopeViolation
-      ? 'Use a private or loopback target, or ask an administrator to allow this host.'
-      : null)
+    || errorInfo.hint
+    || (isExecutionFailure
+      ? 'Review the error details, fix the cause, then launch the scan again.'
+      : isScopeViolation
+        ? 'Use a private or loopback target, or ask an administrator to allow this host.'
+        : null)
 
   const footer = (
     <>
@@ -78,7 +83,11 @@ export default function ScanErrorModal({
       icon={isScopeViolation
         ? <ShieldAlert className="h-4 w-4" aria-hidden="true" />
         : <AlertTriangle className="h-4 w-4" aria-hidden="true" />}
-      title={isScopeViolation ? 'Scan target rejected by the scope guard' : 'Unable to launch scan'}
+      title={isScopeViolation
+        ? 'Scan target rejected by the scope guard'
+        : isExecutionFailure
+          ? 'Scan failed'
+          : 'Unable to launch scan'}
       footer={footer}
     >
       <div className="space-y-4">
@@ -93,6 +102,12 @@ export default function ScanErrorModal({
           )}
           <dt className="font-semibold text-text-secondary">Scanner</dt>
           <dd className="min-w-0 wrap-break-word text-text-primary">{displayTool}</dd>
+          {stage && (
+            <>
+              <dt className="font-semibold text-text-secondary">Stage</dt>
+              <dd className="wrap-break-word font-mono text-text-primary">{stage}</dd>
+            </>
+          )}
           {errorCode && (
             <>
               <dt className="font-semibold text-text-secondary">Error</dt>

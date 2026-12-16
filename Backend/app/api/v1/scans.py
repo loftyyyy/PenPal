@@ -81,7 +81,13 @@ async def list_scans(
         .offset(pagination.offset)
         .limit(pagination.page_size)
     )
-    items = [ScanOut.model_validate(scan) for scan in result.scalars().all()]
+    scans = list(result.scalars().all())
+    counts = await service.finding_counts_by_scan(db, [scan.id for scan in scans])
+    items: list[ScanOut] = []
+    for scan in scans:
+        out = ScanOut.model_validate(scan)
+        out.finding_count = counts.get(scan.id, 0)
+        items.append(out)
     return Page[ScanOut](
         items=items, total=total, page=pagination.page, page_size=pagination.page_size
     )
@@ -94,7 +100,10 @@ async def list_scans(
 )
 async def get_scan(scan_id: int, db: DbSession, user: CurrentUser) -> ScanOut:
     scan = await service.get_scan(db, scan_id)
-    return ScanOut.model_validate(scan)
+    counts = await service.finding_counts_by_scan(db, [scan.id])
+    out = ScanOut.model_validate(scan)
+    out.finding_count = counts.get(scan.id, 0)
+    return out
 
 
 @router.post(

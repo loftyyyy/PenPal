@@ -89,6 +89,7 @@ async def test_scan_lifecycle_raw_download_and_audit(
     assert scan["parameters"]["ports"] == [80]
     assert scan["parameters"]["result_summary"]["hosts"] == 2
     assert scan["parameters"]["result_summary"]["open_ports"] == 4
+    assert scan["finding_count"] == 6
 
     assert len(nmap_runner.calls) == 1
     call = nmap_runner.calls[0]
@@ -446,6 +447,7 @@ async def test_zap_scan_normalizes_findings_and_rescan_does_not_duplicate(
         "low": 1,
         "info": 1,
     }
+    assert scan["finding_count"] == 4
 
     raw = await client.get(f"/api/v1/scans/{first_id}/raw", headers=headers)
     assert raw.status_code == 200
@@ -509,7 +511,12 @@ async def test_zap_client_error_marks_scan_failed(
     zap_runner: FakeZapRunner,
 ) -> None:
     _, headers, assessment = await _setup(client, db)
-    zap_runner.error = ZapError("ZAP unreachable after 3 attempts")
+    zap_runner.error = ZapError(
+        "ZAP unreachable after 3 attempts",
+        code="zap_unreachable",
+        stage="initialize",
+        hint="Check that the ZAP daemon is running.",
+    )
 
     response = await client.post(
         f"/api/v1/assessments/{assessment.id}/scans",
@@ -521,8 +528,16 @@ async def test_zap_client_error_marks_scan_failed(
     await scan_manager.wait(scan_id)
 
     detail = await client.get(f"/api/v1/scans/{scan_id}", headers=headers)
-    assert detail.json()["status"] == "failed"
-    assert detail.json()["error"] == "ZAP unreachable after 3 attempts"
+    body = detail.json()
+    assert body["status"] == "failed"
+    assert body["error"] == "ZAP unreachable after 3 attempts"
+    assert body["failure"] == {
+        "code": "zap_unreachable",
+        "stage": "initialize",
+        "reason": "ZAP unreachable after 3 attempts",
+        "hint": "Check that the ZAP daemon is running.",
+    }
+    assert body["finding_count"] == 0
 
 
 async def test_unparsable_zap_output_still_stores_raw_evidence(

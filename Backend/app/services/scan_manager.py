@@ -228,7 +228,13 @@ class ScanManager:
                     return
                 assessment = await db.get(Assessment, scan.assessment_id)
                 if assessment is None:
-                    await self._finish_failed(scan_id, "assessment no longer exists")
+                    await self._finish_failed(
+                        scan_id,
+                        "assessment no longer exists",
+                        code="assessment_missing",
+                        stage="initialization",
+                        hint="Create a new assessment and launch the scan again.",
+                    )
                     return
                 rules = list(
                     (
@@ -266,6 +272,9 @@ class ScanManager:
                 await self._finish_failed(
                     scan_id,
                     "scope re-check failed: " + "; ".join(decision.reasons),
+                    code="scope_violation",
+                    stage="scope_check",
+                    hint="Update the assessment scope or target, then launch the scan again.",
                 )
                 return
 
@@ -288,7 +297,13 @@ class ScanManager:
                 raw = RawOutput(data=result.raw_xml, filename="nmap.xml")
             elif scan.tool == ScanTool.ZAP:
                 if self.zap_runner is None:
-                    await self._finish_failed(scan_id, "ZAP integration is not available")
+                    await self._finish_failed(
+                        scan_id,
+                        "ZAP integration is not available",
+                        code="integration_unavailable",
+                        stage="initialization",
+                        hint="Configure the ZAP daemon and restart the backend.",
+                    )
                     return
                 async with self._zap_lock:
                     await progress(10)
@@ -308,7 +323,11 @@ class ScanManager:
             }:
                 if self.external_runner is None:
                     await self._finish_failed(
-                        scan_id, f"{scan.tool.value} integration is not available"
+                        scan_id,
+                        f"{scan.tool.value} integration is not available",
+                        code="integration_unavailable",
+                        stage="initialization",
+                        hint="Install the required scan tool in the backend image and restart.",
                     )
                     return
                 if scan.tool == ScanTool.WHOIS and _all_private(
@@ -335,7 +354,11 @@ class ScanManager:
             elif scan.tool == ScanTool.HTTP_CHECKS:
                 if self.http_check_runner is None:
                     await self._finish_failed(
-                        scan_id, "HTTP checks integration is not available"
+                        scan_id,
+                        "HTTP checks integration is not available",
+                        code="integration_unavailable",
+                        stage="initialization",
+                        hint="Enable the HTTP checks runner in the backend configuration.",
                     )
                     return
                 async with self._external_semaphore:
@@ -359,7 +382,13 @@ class ScanManager:
                     filename="http_checks.json",
                 )
             else:  # pragma: no cover - model enum prevents this
-                await self._finish_failed(scan_id, f"unsupported tool {scan.tool}")
+                await self._finish_failed(
+                    scan_id,
+                    f"unsupported tool {scan.tool}",
+                    code="unsupported_tool",
+                    stage="initialization",
+                    hint="Choose a supported scan tool and retry.",
+                )
                 return
 
             if cancel_event.is_set():
@@ -384,7 +413,13 @@ class ScanManager:
                     parsed = await asyncio.to_thread(parse_nmap_xml, raw.data)
                 except NmapParseError as exc:
                     await self._store_raw(scan_id, relative_path, digest)
-                    await self._finish_failed(scan_id, f"Nmap XML parse failed: {exc}")
+                    await self._finish_failed(
+                        scan_id,
+                        f"Nmap XML parse failed: {exc}",
+                        code="output_parse_error",
+                        stage="parse",
+                        hint="Download the raw Nmap output and check the tool version.",
+                    )
                     return
                 tool_version = parsed.nmap_version or tool_version
                 parse_summary = {
@@ -402,7 +437,13 @@ class ScanManager:
                     document = await asyncio.to_thread(parse_zap_document, raw.data)
                 except ZapParseError as exc:
                     await self._store_raw(scan_id, relative_path, digest)
-                    await self._finish_failed(scan_id, f"ZAP JSON parse failed: {exc}")
+                    await self._finish_failed(
+                        scan_id,
+                        f"ZAP JSON parse failed: {exc}",
+                        code="output_parse_error",
+                        stage="parse",
+                        hint="Download the raw ZAP output and check the tool version.",
+                    )
                     return
                 tool_version = str(document.get("version") or tool_version or "unknown")
                 alerts = document.get("alerts") or []
@@ -436,9 +477,15 @@ class ScanManager:
                     except WhatWebParseError as exc:
                         await self._store_raw(scan_id, relative_path, digest)
                         await self._finish_failed(
-                            scan_id, f"WhatWeb JSON parse failed: {exc}"
+                            scan_id,
+                            f"WhatWeb JSON parse failed: {exc}",
+                            code="output_parse_error",
+                            stage="parse",
+                            hint="Download the raw WhatWeb output and check the tool version.",
                         )
                         return
+            elif scan.tool == ScanTool.HTTP_CHECKS:
+                parse_summary = {"findings": len(http_findings or [])}
 
             await self._mark_completed(
                 scan_id,
@@ -471,21 +518,72 @@ class ScanManager:
         except ScanCancelled:
             await self._finish_cancelled(scan_id)
         except ScanTimeout as exc:
-            await self._finish_failed(scan_id, str(exc))
+            message = str(exc)
+            lower = message.lower()
+            if "passive" in lower:
+                stage = "passive_scan"
+            elif "active" in lower:
+                stage = "active_scan"
+            elif "spider" in lower:
+                stage = "spider"
+            elif "nmap" in lower:
+                stage = "nmap"
+            else:
+                stage = "timeout"
+            await self._finish_failed(
+                scan_id,
+                message,
+                code="scan_timeout",
+                stage=stage,
+                hint=(
+                    "Check target reachability and increase the matching "
+                    "SCAN_TIMEOUT_*_SECONDS setting if the scan needs more time."
+                ),
+            )
         except NmapRunError as exc:
-            await self._finish_failed(scan_id, str(exc))
+            await self._finish_failed(
+                scan_id,
+                str(exc),
+                code="nmap_failed",
+                stage="nmap",
+                hint="Check the Nmap binary and target reachability from the backend container.",
+            )
         except ZapError as exc:
-            await self._finish_failed(scan_id, str(exc))
+            await self._finish_failed(
+                scan_id,
+                str(exc),
+                code=getattr(exc, "code", None),
+                stage=getattr(exc, "stage", None),
+                hint=getattr(exc, "hint", None),
+            )
         except ExternalToolError as exc:
-            await self._finish_failed(scan_id, str(exc))
+            await self._finish_failed(
+                scan_id,
+                str(exc),
+                code="external_tool_failed",
+                stage="external_tool",
+                hint="Check target reachability from the backend container and tool availability.",
+            )
         except HttpCheckError as exc:
-            await self._finish_failed(scan_id, str(exc))
+            await self._finish_failed(
+                scan_id,
+                str(exc),
+                code=getattr(exc, "code", None),
+                stage=getattr(exc, "stage", None),
+                hint=getattr(exc, "hint", None),
+            )
         except asyncio.CancelledError:
             await self._finish_cancelled(scan_id)
             raise
         except Exception as exc:
             logger.exception("Scan %s failed", scan_id)
-            await self._finish_failed(scan_id, f"scan failed: {exc}")
+            await self._finish_failed(
+                scan_id,
+                f"scan failed: {exc}",
+                code="unexpected_error",
+                stage="worker",
+                hint="Check the backend logs for the traceback and retry the scan.",
+            )
 
     def _progress_callback(self, scan_id: int) -> ProgressCallback:
         async def report(value: int) -> None:
@@ -604,7 +702,16 @@ class ScanManager:
         except Exception:
             logger.exception("Finding normalisation failed for scan %s", scan_id)
 
-    async def _finish_failed(self, scan_id: int, message: str) -> None:
+    async def _finish_failed(
+        self,
+        scan_id: int,
+        message: str,
+        *,
+        code: str | None = None,
+        stage: str | None = None,
+        hint: str | None = None,
+    ) -> None:
+        failure: dict[str, Any] | None = None
         async with self.session_factory() as db:
             scan = await db.get(Scan, scan_id)
             if scan is None or scan.status == ScanStatus.CANCELLED:
@@ -612,6 +719,15 @@ class ScanManager:
             scan.status = ScanStatus.FAILED
             scan.finished_at = utcnow()
             scan.error = message[:2000]
+            failure = {
+                "code": code or "scan_failed",
+                "stage": stage or f"{scan.tool.value}.{scan.profile}",
+                "reason": message[:2000],
+                "hint": hint,
+            }
+            parameters = dict(scan.parameters or {})
+            parameters["failure"] = failure
+            scan.parameters = parameters
             await audit.record(
                 db,
                 "scan.failed",
@@ -619,10 +735,24 @@ class ScanManager:
                 assessment_id=scan.assessment_id,
                 entity_type="scan",
                 entity_id=scan.id,
-                details={"error": message[:500]},
+                details={
+                    "error": message[:500],
+                    "code": failure["code"],
+                    "stage": failure["stage"],
+                    "hint": hint,
+                },
             )
             await db.commit()
-        logger.warning("Scan %s failed: %s", scan_id, message)
+            tool = scan.tool.value
+            profile = scan.profile
+        logger.warning(
+            "Scan %s (%s %s) failed at stage %s: %s",
+            scan_id,
+            tool,
+            profile,
+            failure["stage"],
+            message,
+        )
 
     async def _finish_cancelled(self, scan_id: int) -> None:
         async with self.session_factory() as db:
