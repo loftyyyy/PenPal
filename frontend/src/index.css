@@ -1476,33 +1476,75 @@ select option {
   color: var(--color-lp-faint);
 }
 
-.lp-tag {
-  border: 1px solid var(--color-lp-border);
-  border-radius: 6px;
-  background: var(--color-lp-bg);
-  padding: 1px 8px;
-  color: var(--color-lp-muted);
-  font-family: var(--font-geist-mono);
-  font-size: 12px;
-  line-height: 20px;
+
+/* Coverage matrix dots */
+.lp-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--color-lp-accent);
+  vertical-align: middle;
 }
 
-/* Entrance: fade and 8px rise, staggered by --d */
-.lp [data-reveal] {
+.lp-dot--partial {
+  border: 1.5px solid var(--color-lp-accent);
+  background: transparent;
+}
+
+/* Entrance: fade and 8px rise, staggered by --d. Opt-in: elements are only
+   hidden after useReveal has armed the page with data-animate="ready". */
+.lp[data-animate="ready"] [data-reveal]:not(.is-visible) {
   opacity: 0;
   transform: translateY(8px);
+}
+
+.lp [data-reveal] {
   transition:
     opacity 600ms ease,
     transform 600ms cubic-bezier(0.2, 0.7, 0.2, 1);
   transition-delay: var(--d, 0ms);
 }
 
-.lp [data-reveal].is-visible {
-  opacity: 1;
-  transform: none;
+
+/* Matrix entrance, opt-in: rows are only hidden while data-animate="ready"
+   (set by CoverageMatrix once its observer runs). "in" plays keyframes. */
+.lp-matrix[data-animate="ready"] tbody tr {
+  opacity: 0;
+}
+
+.lp-matrix[data-animate="ready"] .lp-dot {
+  transform: scale(0);
+}
+
+.lp-matrix[data-animate="in"] tbody tr {
+  animation: lp-row-in 500ms ease both;
+  animation-delay: calc(var(--r, 0) * 40ms);
+}
+
+.lp-matrix[data-animate="in"] .lp-dot {
+  animation: lp-dot-in 200ms ease-out both;
+  animation-delay: var(--dd, 0ms);
+}
+
+@keyframes lp-row-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes lp-dot-in {
+  from { transform: scale(0); }
+  to { transform: scale(1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .lp-matrix tbody tr,
+  .lp-matrix .lp-dot {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+
   .lp [data-reveal] {
     opacity: 1;
     transform: none;

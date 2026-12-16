@@ -1,22 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import {
-  ArrowRight,
-  Cookie,
-  Fingerprint,
-  Globe,
-  KeyRound,
-  Network,
-  Radar,
-  ServerCog,
-  ShieldCheck,
-  Terminal,
-  TextCursorInput,
-} from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { useAuth } from '../context/auth'
 import SectionHeader from '../components/landing/SectionHeader'
 import StepRow from '../components/landing/StepRow'
-import FeatureRow from '../components/landing/FeatureRow'
+import CoverageMatrix from '../components/landing/CoverageMatrix'
 import { useReveal } from '../components/landing/useReveal'
 import {
   AuditPreview,
@@ -30,22 +18,6 @@ const YEAR = new Date().getFullYear()
 
 /* Public page shown before sign-in. Accounts are issued by an administrator,
    so the only action is Sign in. */
-
-const TOOLS = [
-  [Network, 'Nmap', 'Hosts, open ports and services'],
-  [Globe, 'dig · whois', 'DNS and domain records'],
-  [Fingerprint, 'WhatWeb', 'Technology fingerprinting'],
-  [Radar, 'OWASP ZAP', 'Spider, passive scan, low-intensity active scan'],
-  [Terminal, 'curl', 'Login, session, header and access checks per role'],
-]
-
-const CATEGORIES = [
-  [KeyRound, 'Authentication', ['Lockout', 'Failed logins', 'Password reset']],
-  [ShieldCheck, 'Access control', ['Roles', 'IDOR']],
-  [TextCursorInput, 'Input validation', ['SQLi', 'XSS']],
-  [Cookie, 'Session management', ['Cookie flags', 'Timeout', 'Logout']],
-  [ServerCog, 'Configuration', ['Headers', 'CORS', 'Error pages', 'TLS']],
-]
 
 function scrollToId(event, id) {
   const el = document.getElementById(id)
@@ -213,36 +185,9 @@ export default function Landing() {
               id="coverage-title"
               eyebrow="Coverage"
               title="Tools and coverage"
-              intro="Established tools, run inside the scope at low intensity. Raw output is kept as evidence."
+              intro="Each test category and the tools that cover it."
             />
-            <div className="mt-12 grid gap-6 md:mt-16 md:grid-cols-2">
-              <div data-reveal className="lp-card rounded-2xl p-3">
-                <h3 className="px-3 pb-2 pt-3 text-base font-semibold text-lp-text">Tools</h3>
-                <ul>
-                  {TOOLS.map(([icon, name, desc]) => (
-                    <FeatureRow key={name} icon={icon} name={name}>
-                      {desc}
-                    </FeatureRow>
-                  ))}
-                </ul>
-              </div>
-              <div data-reveal style={{ '--d': '80ms' }} className="lp-card rounded-2xl p-3">
-                <h3 className="px-3 pb-2 pt-3 text-base font-semibold text-lp-text">Test categories</h3>
-                <ul>
-                  {CATEGORIES.map(([icon, name, tags]) => (
-                    <FeatureRow key={name} icon={icon} name={name}>
-                      <span className="flex flex-wrap gap-1.5 pt-0.5">
-                        {tags.map((t) => (
-                          <span key={t} className="lp-tag">
-                            {t}
-                          </span>
-                        ))}
-                      </span>
-                    </FeatureRow>
-                  ))}
-                </ul>
-              </div>
-            </div>
+            <CoverageMatrix />
           </div>
         </section>
 

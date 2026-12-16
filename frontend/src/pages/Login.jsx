@@ -152,7 +152,7 @@ export default function Login() {
       />
       <Curves />
 
-      <header className="absolute inset-x-0 top-0 z-10 flex h-16 items-center justify-between px-6">
+      <header className="absolute inset-x-0 top-0 z-10 flex h-16 items-center px-6">
         <Link
           to="/welcome"
           aria-label="PenPal home"
@@ -160,12 +160,6 @@ export default function Login() {
         >
           <img src="/logo.png" alt="" width="40" height="40" className="-my-2 object-contain" />
           penpal
-        </Link>
-        <Link
-          to="/welcome#how-it-works"
-          className="rounded-full border border-[#6482BE]/30 bg-[#0A142D]/60 px-3.5 py-1.5 text-[12px] font-medium text-[#C5D6F2] backdrop-blur transition-colors hover:border-[#6482BE]/60 hover:text-white"
-        >
-          How it works
         </Link>
       </header>
 
