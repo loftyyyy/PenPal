@@ -220,6 +220,40 @@ describe('assessment detail', () => {
     alertSpy.mockRestore()
   })
 
+  it('paginates the scans list', async () => {
+    const user = userEvent.setup()
+    const makeScan = (id) => ({
+      id,
+      tool: 'nmap',
+      profile: 'quick',
+      status: 'completed',
+      progress: 100,
+    })
+    penpalApi.scans.mockImplementation(async (_id, params) => ({
+      data: params.page === 2
+        ? { items: [makeScan(8)], total: 8, page: 2, page_size: 7 }
+        : {
+            items: Array.from({ length: 7 }, (_, i) => makeScan(i + 1)),
+            total: 8,
+            page: 1,
+            page_size: 7,
+          },
+    }))
+    renderPage()
+
+    expect(await screen.findByText('Page 1 of 2')).toBeInTheDocument()
+    expect(screen.getByText('1–7 of 8')).toBeInTheDocument()
+    expect(screen.getByText('#1')).toBeInTheDocument()
+    expect(screen.queryByText('#8')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+
+    expect(penpalApi.scans).toHaveBeenCalledWith('7', { page: 2, page_size: 7 })
+    expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument()
+    expect(screen.getByText('#8')).toBeInTheDocument()
+    expect(screen.queryByText('#1')).not.toBeInTheDocument()
+  })
+
   it('uses a styled confirmation modal to remove a scope rule', async () => {
     const user = userEvent.setup()
     penpalApi.scope.mockResolvedValue({

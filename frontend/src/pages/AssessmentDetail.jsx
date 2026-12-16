@@ -15,6 +15,7 @@ import StatGrid from '../components/common/StatGrid'
 import Pagination from '../components/common/Pagination'
 import usePaged from '../hooks/usePaged'
 import AuthorizationDocument from '../components/assessments/AuthorizationDocument'
+import Pagination from '../components/common/Pagination'
 
 const SCAN_TYPES = [
   { label: 'Nmap quick', tool: 'nmap', profile: 'quick' },
@@ -38,6 +39,7 @@ const SCAN_STATUS_COLOR = {
   cancelled: 'var(--color-text-muted)',
 }
 
+const SCANS_PAGE_SIZE = 7
 const DRY_RUN_TOOLS = ['http_checks', 'nmap', 'zap', 'whatweb', 'curl', 'dig', 'whois']
 const SCOPE_KINDS = ['host', 'ip', 'cidr', 'url_prefix', 'port']
 
@@ -50,6 +52,8 @@ export default function AssessmentDetail() {
   const [assessment, setAssessment] = useState(null)
   const [scope, setScope] = useState([])
   const [scans, setScans] = useState([])
+  const [scanPage, setScanPage] = useState(1)
+  const [scanTotal, setScanTotal] = useState(0)
   const [stats, setStats] = useState(null)
   const [loadedFor, setLoadedFor] = useState(null)
   const [error, setError] = useState('')
@@ -65,6 +69,14 @@ export default function AssessmentDetail() {
   const [dryRunResult, setDryRunResult] = useState(null)
   const [scanLaunching, setScanLaunching] = useState(null)
   const [scanError, setScanError] = useState(null)
+
+  const fetchScans = async (page) => {
+    const { data } = await penpalApi.scans(id, { page, page_size: SCANS_PAGE_SIZE })
+    const items = data?.items ?? []
+    setScans(items)
+    setScanTotal(data?.total ?? items.length)
+    setScanPage(page)
+  }
   const authPickerRef = useRef(null)
   const scopePaging = usePaged(scope, 8)
   const scanPaging = usePaged(scans, 8)
@@ -73,13 +85,15 @@ export default function AssessmentDetail() {
   const load = () => Promise.all([
     penpalApi.getAssessment(id),
     penpalApi.scope(id),
-    penpalApi.scans(id, { page: 1, page_size: 100 }),
+    penpalApi.scans(id, { page: 1, page_size: 20 }),
     penpalApi.dashboard(id),
   ]).then(
     ([assessmentResponse, scopeResponse, scanResponse, dashboardResponse]) => {
       setAssessment(assessmentResponse.data)
       setScope(scopeResponse.data ?? [])
       setScans(scanResponse.data?.items ?? [])
+      setScanTotal(scanResponse.data?.total ?? (scanResponse.data?.items?.length ?? 0))
+      setScanPage(1)
       setStats(dashboardResponse.data)
       selectAssessment(Number(id))
       setError('')
@@ -95,7 +109,7 @@ export default function AssessmentDetail() {
     if (!scans.some((scan) => scan.status === 'queued' || scan.status === 'running')) return
     const timer = setInterval(async () => {
       try {
-        const { data } = await penpalApi.scans(id, { page: 1, page_size: 100 })
+        const { data } = await penpalApi.scans(id, { page: 1, page_size: 20 })
         setScans(data?.items ?? [])
         const dashboard = await penpalApi.dashboard(id)
         setStats(dashboard.data)
@@ -105,11 +119,6 @@ export default function AssessmentDetail() {
     }, 2500)
     return () => clearInterval(timer)
   }, [id, scans])
-
-  const openAuthPicker = () => {
-    setScanError(null)
-    authPickerRef.current?.click()
-  }
 
   const documentUploaded = async (data) => {
     setAssessment(data)
@@ -209,7 +218,7 @@ export default function AssessmentDetail() {
         profile: scanType.profile,
         target,
       })
-      const { data } = await penpalApi.scans(id, { page: 1, page_size: 100 })
+      const { data } = await penpalApi.scans(id, { page: 1, page_size: 20 })
       setScans(data?.items ?? [])
     } catch (e) {
       const parsed = parseApiError(e)
@@ -412,7 +421,8 @@ export default function AssessmentDetail() {
             <EmptyState icon={Radar} title="No scans yet">Launch one above. Results show up here as they run.</EmptyState>
           ) : (
             <>
-              <ul className="ui-list">
+              <>
+            <ul className="ui-list">
                 {scanPaging.pageItems.map((scan) => {
                   const active = scan.status === 'running' || scan.status === 'queued'
                   return (
@@ -438,6 +448,13 @@ export default function AssessmentDetail() {
                 })}
               </ul>
               <Pagination page={scanPaging.page} pageSize={scanPaging.pageSize} total={scanPaging.total} onPageChange={scanPaging.setPage} />
+            </>
+            <Pagination
+              page={scanPage}
+              pageSize={SCANS_PAGE_SIZE}
+              total={scanTotal}
+              onPageChange={(page) => fetchScans(page).catch((e) => setError(getErrorMessage(e)))}
+            />
             </>
           )}
         </Card>

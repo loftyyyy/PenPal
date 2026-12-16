@@ -34,6 +34,9 @@ const finding = {
   verification_status: 'pending',
   tool_severity: 'high',
   ai_suggested_severity: null,
+  has_interpretation: true,
+  has_remediation: true,
+  latest_analyzed_at: '2026-12-01T00:00:00Z',
   scan_id: 4,
   affected_url: 'http://target:3000/search?q=test',
 }
@@ -41,6 +44,9 @@ const secondFinding = {
   ...finding,
   id: 22,
   title: 'Missing security header',
+  has_interpretation: false,
+  has_remediation: false,
+  latest_analyzed_at: null,
   scan_id: null,
   affected_url: 'http://target:3000/',
 }
@@ -265,6 +271,20 @@ describe('AI summary finding analysis', () => {
       'Regenerated summary from the same confirmed findings.\n\nKey risks\n- Regenerated risk.',
     )
     expect(within(summarySection).getByText(/draft · openai_compat\/test-model/)).toBeInTheDocument()
+  })
+
+  it('badges already-analyzed findings in the list before selection', async () => {
+    render(
+      <MemoryRouter>
+        <AiSummary />
+      </MemoryRouter>,
+    )
+
+    const analyzedButton = await screen.findByRole('button', { name: /SQL injection in search/ })
+    expect(within(analyzedButton).getByText('Analyzed')).toBeInTheDocument()
+    const unanalyzedButton = screen.getByRole('button', { name: /Missing security header/ })
+    expect(within(unanalyzedButton).queryByText('Analyzed')).not.toBeInTheDocument()
+    expect(penpalApi.analyses).not.toHaveBeenCalled()
   })
 
   it('does not analyze on load or selection, then caches results by finding', async () => {
