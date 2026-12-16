@@ -74,6 +74,34 @@ async def test_analyze_finding_returns_both_advisory_functions(
     assert all(row["redaction_report"] is not None for row in rows)
 
 
+async def test_findings_list_reports_ai_coverage(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    _, headers, assessment, finding = await _setup(client, db)
+    other = await create_finding(db, assessment, title="Unanalyzed finding")
+
+    analyzed = await client.post(
+        f"/api/v1/findings/{finding.id}/analyze", headers=headers
+    )
+    assert analyzed.status_code == 200, analyzed.text
+
+    response = await client.get(
+        f"/api/v1/assessments/{assessment.id}/findings", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    by_id = {item["id"]: item for item in response.json()["items"]}
+    assert by_id[finding.id]["has_interpretation"] is True
+    assert by_id[finding.id]["has_remediation"] is True
+    assert by_id[finding.id]["latest_analyzed_at"] is not None
+    assert by_id[other.id]["has_interpretation"] is False
+    assert by_id[other.id]["has_remediation"] is False
+    assert by_id[other.id]["latest_analyzed_at"] is None
+
+    detail = await client.get(f"/api/v1/findings/{finding.id}", headers=headers)
+    assert detail.json()["has_interpretation"] is True
+    assert detail.json()["has_remediation"] is True
+
+
 async def test_analyze_unknown_finding_returns_404(
     client: AsyncClient, db: AsyncSession
 ) -> None:

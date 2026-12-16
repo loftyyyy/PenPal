@@ -25,17 +25,6 @@ const STATUS_COLOR = {
   archived: 'var(--color-text-muted)',
 }
 
-const CATEGORIES = [
-  'injection',
-  'authentication',
-  'session_management',
-  'security_configuration',
-  'information_disclosure',
-  'access_control',
-  'exposed_files',
-  'business_logic',
-]
-
 function NewAssessmentModal({ onClose, onCreated }) {
   const [form, setForm] = useState({
     name: '',
@@ -45,18 +34,11 @@ function NewAssessmentModal({ onClose, onCreated }) {
     owner_name: '',
     hosting_environment: '',
   })
-  const [categories, setCategories] = useState(['authentication', 'access_control', 'injection'])
   const [authFile, setAuthFile] = useState(null)
   const [fileError, setFileError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }))
-
-  const toggleCategory = (category) => {
-    setCategories((current) => current.includes(category)
-      ? current.filter((item) => item !== category)
-      : [...current, category])
-  }
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -74,7 +56,6 @@ function NewAssessmentModal({ onClose, onCreated }) {
         owner_name: form.owner_name.trim(),
         authorization_reference: authFile.name,
         hosting_environment: form.hosting_environment.trim() || null,
-        selected_categories: categories,
       })
       // The assessment exists now. If the upload fails it can be retried from the assessment page.
       let uploadError = ''
@@ -108,7 +89,7 @@ function NewAssessmentModal({ onClose, onCreated }) {
     >
       {error && <p role="alert" className="ui-alert ui-alert--danger mb-4 text-danger">{error}</p>}
       <form id="new-assessment-form" onSubmit={handleSubmit} className="space-y-4">
-        <p className="text-text-muted">Fields marked optional can be filled in later. Scans stay blocked until authorization is confirmed.</p>
+        <p className="text-text-muted">Fields marked optional can be filled in later. The signed letter confirms authorization and unlocks scans.</p>
         <label className="block">
           <span className="mb-1.5 block">Name</span>
           <input required maxLength={200} placeholder="LSRS Final Assessment" value={form.name} onChange={set('name')} className="w-full" />
@@ -162,17 +143,6 @@ function NewAssessmentModal({ onClose, onCreated }) {
             <input maxLength={5000} placeholder="Short description" value={form.description} onChange={set('description')} className="w-full" />
           </label>
         </div>
-        <fieldset>
-          <legend className="mb-2 block text-[12px] font-medium text-text-secondary">Test categories</legend>
-          <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
-            {CATEGORIES.map((category) => (
-              <label key={category} className="inline-flex cursor-pointer items-center gap-2">
-                <input type="checkbox" checked={categories.includes(category)} onChange={() => toggleCategory(category)} />
-                <span className="text-[13px] text-text-primary">{labelize(category)}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
       </form>
     </Modal>
   )

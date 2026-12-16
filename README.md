@@ -218,8 +218,8 @@ Copy `.env.example` to `.env`. The important variables:
 | `ZAP_MAX_MESSAGE_FETCHES`, `ZAP_MESSAGE_MAX_CHARS` | HTTP evidence sampling limits. |
 | `ZAP_ACTIVE_*` | Conservative active-scan limits. |
 | `ALLOWED_TARGET_NETWORKS` | IP allowlist; default loopback and private ranges. |
-| `ALLOW_PUBLIC_TARGETS` | `false` by default. Only for the exact authorized host in `ALLOWED_PUBLIC_TARGETS`. |
-| `ALLOWED_PUBLIC_TARGETS` | Exact comma-separated public hosts/IPs; empty means none. For the deployed LSRS: `lsrsv2.ethiodeploy.app`. |
+| `ALLOW_PUBLIC_TARGETS` | `false` by default. Must be `true` to enable public IP access for exact hosts in `ALLOWED_PUBLIC_TARGETS`; this does not add assessment scope. |
+| `ALLOWED_PUBLIC_TARGETS` | Exact comma-separated public hosts/IPs (host only, no scheme or path); empty means none. For the deployed LSRS: `lsrsv2.ethiodeploy.app`. The assessment still needs its own matching scope rule, such as `url_prefix` for web scans. |
 | `NMAP_MAX_CONCURRENCY` | Parallel Nmap jobs. |
 | `SCAN_TIMEOUT_*_SECONDS` | Per-tool/profile hard timeouts. |
 | `HTTP_CHECK_TIMEOUT_SECONDS` | Per-request timeout for HTTP checks; default 30. |

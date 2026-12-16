@@ -12,12 +12,14 @@ from app.core.errors import AppError, ConflictError
 from app.db.base import utcnow
 from app.db.enums import (
     SEVERITY_ORDER,
+    AIAnalysisStatus,
+    AIFunction,
     FindingCategory,
     FindingSource,
     Severity,
     VerificationStatus,
 )
-from app.db.models import Assessment, Finding, User
+from app.db.models import AIAnalysis, Assessment, Finding, User
 from app.schemas.findings import (
     FindingSortField,
     ManualFindingCreate,
@@ -48,6 +50,46 @@ def severity_rank_expr(value: ColumnElement[str]) -> ColumnElement[int]:
 
 async def get_finding(db: AsyncSession, finding_id: int) -> Finding | None:
     return await db.get(Finding, finding_id)
+
+
+async def ai_coverage(
+    db: AsyncSession, finding_ids: list[int]
+) -> dict[int, dict[str, object]]:
+    """Successful-analysis coverage per finding, in one grouped query."""
+    if not finding_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(
+                AIAnalysis.finding_id,
+                AIAnalysis.function,
+                func.max(AIAnalysis.created_at),
+            )
+            .where(
+                AIAnalysis.finding_id.in_(finding_ids),
+                AIAnalysis.status == AIAnalysisStatus.SUCCESS,
+            )
+            .group_by(AIAnalysis.finding_id, AIAnalysis.function)
+        )
+    ).all()
+    coverage: dict[int, dict[str, object]] = {}
+    for finding_id, function, latest_at in rows:
+        entry = coverage.setdefault(
+            finding_id,
+            {
+                "has_interpretation": False,
+                "has_remediation": False,
+                "latest_analyzed_at": None,
+            },
+        )
+        if function == AIFunction.INTERPRET:
+            entry["has_interpretation"] = True
+        elif function == AIFunction.REMEDIATE:
+            entry["has_remediation"] = True
+        current = entry["latest_analyzed_at"]
+        if latest_at is not None and (current is None or latest_at > current):  # type: ignore[operator]
+            entry["latest_analyzed_at"] = latest_at
+    return coverage
 
 
 async def create_manual_finding(

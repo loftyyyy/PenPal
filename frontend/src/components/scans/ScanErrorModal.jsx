@@ -12,6 +12,7 @@ export default function ScanErrorModal({
   onClose,
   onAdjustScope,
   onConfirmAuth,
+  confirmAuthLabel = 'Confirm authorization',
 }) {
   if (!errorInfo) return null
 
@@ -54,7 +55,7 @@ export default function ScanErrorModal({
     <>
       {authDiagnostic && onConfirmAuth && (
         <button type="button" onClick={onConfirmAuth} data-variant="outline">
-          Confirm authorization
+          {confirmAuthLabel}
         </button>
       )}
       {isScopeViolation && onAdjustScope && !authDiagnostic && (

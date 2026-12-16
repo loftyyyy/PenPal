@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Download, FileSearch, Loader2 } from 'lucide-react'
+import { Download, FileSearch, Loader2, Sparkles } from 'lucide-react'
 import api from '../services/api'
 import Spinner from '../components/common/Spinner'
 import PageHeader from '../components/common/PageHeader'
@@ -11,6 +11,8 @@ import { labelize, sourceLabel } from '../utils/findings'
 import { penpalApi } from '../services/penpalApi'
 import { useAssessments } from '../context/assessments'
 import Card, { Panel } from '../components/common/Card'
+import Pagination from '../components/common/Pagination'
+import usePaged from '../hooks/usePaged'
 import ClampText from '../components/common/ClampText'
 import { SeverityLabel, StatusLabel } from '../components/findings/FindingLabels'
 
@@ -53,6 +55,7 @@ export default function FindingDetail() {
   useAssessments()
   const [finding, setFinding] = useState(null)
   const [evidence, setEvidence] = useState([])
+  const evidencePaging = usePaged(evidence, 5, id)
   const [analyses, setAnalyses] = useState([])
   const [matrix, setMatrix] = useState(null)
   const [reloading, setReloading] = useState(false)
@@ -68,6 +71,25 @@ export default function FindingDetail() {
   const [formError, setFormError] = useState('')
   const [actionError, setActionError] = useState('')
   const [savedAt, setSavedAt] = useState(null)
+
+  // The API returns analyses newest first. The latest run of each kind stays
+  // visible; earlier analyses are paginated below it (one run per page).
+  const seenFunctions = new Set()
+  const currentAnalyses = []
+  const olderAnalyses = []
+  for (const analysis of analyses) {
+    if (seenFunctions.has(analysis.function)) olderAnalyses.push(analysis)
+    else {
+      seenFunctions.add(analysis.function)
+      currentAnalyses.push(analysis)
+    }
+  }
+  currentAnalyses.sort((a, b) => (FUNCTION_ORDER[a.function] ?? 9) - (FUNCTION_ORDER[b.function] ?? 9))
+  const olderPaged = usePaged(
+    olderAnalyses,
+    2,
+    `${id}:${analyses[0]?.id ?? 'none'}`,
+  )
 
   // Fetches everything for this finding; state is only written once the requests settle.
   const fetchAll = () => Promise.all([
@@ -140,7 +162,11 @@ export default function FindingDetail() {
     setAnalyzing(true)
     setActionError('')
     try {
-      await penpalApi.analyzeFinding(id, analyses.length > 0)
+      if (analyses.length > 0) {
+        await penpalApi.analyzeFinding(id, true)
+      } else {
+        await penpalApi.analyzeFinding(id)
+      }
       await load()
     } catch (e) {
       setActionError(getErrorMessage(e))
@@ -186,18 +212,6 @@ export default function FindingDetail() {
   const impactLabels = matrix?.impact?.labels ?? {}
   const score = likelihood && impact ? Number(likelihood) * Number(impact) : null
 
-  // Show the latest run of each kind (explanation first), fold the rest away.
-  const seen = new Set()
-  const currentAnalyses = []
-  const olderAnalyses = []
-  for (const analysis of newestFirst) {
-    if (seen.has(analysis.function)) olderAnalyses.push(analysis)
-    else {
-      seen.add(analysis.function)
-      currentAnalyses.push(analysis)
-    }
-  }
-  currentAnalyses.sort((a, b) => (FUNCTION_ORDER[a.function] ?? 9) - (FUNCTION_ORDER[b.function] ?? 9))
   const latestRemediation = newestFirst.find((a) => a.function === 'remediate' && a.output?.summary)?.output
 
   // One-glance facts.
@@ -284,8 +298,9 @@ export default function FindingDetail() {
             {evidence.length === 0 ? (
               <EmptyState icon={FileSearch}>No evidence attached to this finding.</EmptyState>
             ) : (
+              <>
               <ul className="divide-y divide-(--color-border)">
-                {evidence.map((item) => (
+                {evidencePaging.pageItems.map((item) => (
                   <li key={item.id} className="px-4.5 py-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
@@ -317,21 +332,37 @@ export default function FindingDetail() {
                   </li>
                 ))}
               </ul>
+              <Pagination page={evidencePaging.page} pageSize={evidencePaging.pageSize} total={evidencePaging.total} onPageChange={evidencePaging.setPage} />
+              </>
             )}
           </Card>
 
           <Card
             title="AI analysis"
             description="Advisory only. It never sets severity or verification."
-            actions={(
+            actions={analyses.length > 0 ? (
               <button onClick={analyze} disabled={analyzing} data-variant="outline">
                 {analyzing && <Loader2 className="animate-spin" aria-hidden="true" />}
-                {analyzing ? 'Analyzing…' : analyses.length ? 'Analyze again' : 'Analyze'}
+                {analyzing ? 'Analyzing…' : 'Analyze again'}
               </button>
-            )}
+            ) : undefined}
           >
             {analyses.length === 0 ? (
-              <p className="px-4.5 py-6 text-center text-text-muted">No AI analyses yet.</p>
+              <EmptyState
+                icon={Sparkles}
+                title="No AI analysis yet"
+                action={(
+                  <button type="button" onClick={analyze} disabled={analyzing} data-variant="primary">
+                    {analyzing
+                      ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      : <Sparkles className="h-4 w-4" aria-hidden="true" />}
+                    {analyzing ? 'Analyzing…' : 'Analyze'}
+                  </button>
+                )}
+              >
+                Run an analysis to generate advisory interpret and remediate
+                results for this finding.
+              </EmptyState>
             ) : (
               <div className="divide-y divide-(--color-border)">
                 {currentAnalyses.map((analysis) => (
@@ -340,16 +371,24 @@ export default function FindingDetail() {
                   </div>
                 ))}
                 {olderAnalyses.length > 0 && (
-                  <details className="ui-disclosure px-4.5 py-3">
-                    <summary>Show {olderAnalyses.length} earlier {olderAnalyses.length === 1 ? 'analysis' : 'analyses'}</summary>
-                    <div className="mt-3 divide-y divide-(--color-border)">
-                      {olderAnalyses.map((analysis) => (
-                        <div key={analysis.id} className="py-3">
+                  <>
+                    <div className="px-4.5 pt-3">
+                      <p className="ui-caption">Earlier analyses</p>
+                    </div>
+                    <div className="divide-y divide-(--color-border)">
+                      {olderPaged.pageItems.map((analysis) => (
+                        <div key={analysis.id} className="px-4.5 py-3">
                           <AiAnalysisOutput analysis={analysis} compact />
                         </div>
                       ))}
                     </div>
-                  </details>
+                    <Pagination
+                      page={olderPaged.page}
+                      pageSize={olderPaged.pageSize}
+                      total={olderPaged.total}
+                      onPageChange={olderPaged.setPage}
+                    />
+                  </>
                 )}
               </div>
             )}

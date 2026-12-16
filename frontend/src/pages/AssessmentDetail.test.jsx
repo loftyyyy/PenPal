@@ -82,29 +82,31 @@ describe('assessment detail', () => {
     expect(await screen.findByText('Authorization confirmed.')).toBeInTheDocument()
   })
 
-  it('needs an uploaded letter before authorization can be confirmed', async () => {
+  it('confirms authorization by uploading the signed letter', async () => {
     const user = userEvent.setup()
     const withoutLetter = { ...assessment, authorization_file_name: null, authorization_file_size: null }
     penpalApi.getAssessment.mockResolvedValue({ data: withoutLetter })
-    penpalApi.uploadAuthorizationDocument.mockResolvedValue({ data: assessment })
+    penpalApi.uploadAuthorizationDocument.mockResolvedValue({
+      data: { ...assessment, authorization_confirmed: true, status: 'ready' },
+    })
     const { container } = renderPage()
 
-    const confirm = await screen.findByRole('button', { name: 'Confirm authorization' })
-    expect(confirm).toBeDisabled()
-    expect(screen.getByText('No signed letter uploaded.')).toBeInTheDocument()
+    expect(await screen.findByText('No signed letter uploaded.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Confirm authorization' })).not.toBeInTheDocument()
 
     const file = new File(['%PDF-1.7'], 'signed-letter.pdf', { type: 'application/pdf' })
     await user.upload(container.querySelector('input[type="file"]'), file)
 
     expect(penpalApi.uploadAuthorizationDocument).toHaveBeenCalledWith(7, file)
-    expect(await screen.findByRole('button', { name: /signed-letter\.pdf/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Confirm authorization' })).toBeEnabled()
+    expect(penpalApi.confirmAuthorization).not.toHaveBeenCalled()
+    expect(await screen.findByText('Authorization confirmed.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /signed-letter\.pdf/ })).toBeInTheDocument()
   })
 
   it('rejects an unsupported letter file without uploading it', async () => {
     const user = userEvent.setup({ applyAccept: false })
     const { container } = renderPage()
-    await screen.findByRole('button', { name: 'Confirm authorization' })
+    await screen.findByText('Authorization not confirmed')
 
     const file = new File(['hello'], 'letter.txt', { type: 'text/plain' })
     await user.upload(container.querySelector('input[type="file"]'), file)
@@ -286,6 +288,40 @@ describe('assessment detail', () => {
     expect(
       within(dialog).getByText(/Could not connect to https:\/\/example\.test\//),
     ).toBeInTheDocument()
+  })
+
+  it('paginates the scans list', async () => {
+    const user = userEvent.setup()
+    const makeScan = (id) => ({
+      id,
+      tool: 'nmap',
+      profile: 'quick',
+      status: 'completed',
+      progress: 100,
+    })
+    penpalApi.scans.mockImplementation(async (_id, params) => ({
+      data: params.page === 2
+        ? { items: [makeScan(8)], total: 8, page: 2, page_size: 7 }
+        : {
+            items: Array.from({ length: 7 }, (_, i) => makeScan(i + 1)),
+            total: 8,
+            page: 1,
+            page_size: 7,
+          },
+    }))
+    renderPage()
+
+    expect(await screen.findByText(/1.7 of 8/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('#1')).toBeInTheDocument()
+    expect(screen.queryByText('#8')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+
+    expect(penpalApi.scans).toHaveBeenCalledWith('7', { page: 2, page_size: 7 })
+    expect(await screen.findByText('#8')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByText('#1')).not.toBeInTheDocument()
   })
 
   it('uses a styled confirmation modal to remove a scope rule', async () => {

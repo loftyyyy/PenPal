@@ -38,7 +38,7 @@ export default function Reports() {
 
   const { data, loading, error, reload, setData } = useRequest(
     assessmentId ? `reports:${assessmentId}` : null,
-    () => penpalApi.reports(assessmentId, { page: 1, page_size: 50 }).then((r) => r.data?.items ?? []),
+    () => penpalApi.reports(assessmentId, { page: 1, page_size: 100 }).then((r) => r.data?.items ?? []),
   )
   const reports = data ?? NO_REPORTS
 

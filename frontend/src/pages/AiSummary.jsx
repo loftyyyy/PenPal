@@ -433,6 +433,9 @@ export default function AiSummary() {
               {findings.map((finding) => {
                 const isSelected = finding.id === selectedFindingId
                 const findingAnalysis = analyses[finding.id]
+                const alreadyAnalyzed = finding.has_interpretation || finding.has_remediation
+                  || (findingAnalysis?.status === 'done'
+                    && (findingAnalysis.data?.interpretation || findingAnalysis.data?.remediation))
                 return (
                   <button
                     key={finding.id}
@@ -455,7 +458,7 @@ export default function AiSummary() {
                           ? `Tool ${labelize(finding.tool_severity)}`
                           : 'Unrated'}
                     </span>
-                    {findingAnalysis?.status === 'done' && (
+                    {alreadyAnalyzed && (
                       <span className="ui-dot shrink-0" style={{ '--dot': 'var(--color-success)' }}>Analyzed</span>
                     )}
                   </button>

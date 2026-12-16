@@ -508,25 +508,49 @@ def test_nmap_target_accepts_bare_host_and_port() -> None:
 def test_public_targets_require_exact_allowlist() -> None:
     import asyncio
 
-    denied_settings = make_settings(allow_public_targets=True)
+    denied_settings = make_settings(
+        allow_public_targets=False,
+        allowed_public_targets="lsrsv2.ethiodeploy.app",
+    )
     denied = asyncio.run(
-        ScopeGuard(denied_settings, FakeResolver({})).check(
+        ScopeGuard(
+            denied_settings,
+            FakeResolver({"lsrsv2.ethiodeploy.app": ["8.8.8.8"]}),
+        ).check(
             assessment(),
-            [rule(ScopeKind.IP, "8.8.8.8")],
-            "http://8.8.8.8/",
+            [
+                rule(
+                    ScopeKind.URL_PREFIX,
+                    "https://lsrsv2.ethiodeploy.app/",
+                )
+            ],
+            "https://lsrsv2.ethiodeploy.app/",
             ScanTool.ZAP,
         )
     )
     assert not denied.allowed
+    diagnostic = scope_diagnostics(denied.reasons, ScanTool.ZAP)[0]
+    assert diagnostic["code"] == "network_not_allowed"
+    assert "ALLOW_PUBLIC_TARGETS=true" in diagnostic["fix"]
+    assert "matching in-scope rule" in diagnostic["fix"]
 
     settings = make_settings(
-        allow_public_targets=True, allowed_public_targets="8.8.8.8"
+        allow_public_targets=True,
+        allowed_public_targets="lsrsv2.ethiodeploy.app",
     )
     allowed = asyncio.run(
-        ScopeGuard(settings, FakeResolver({})).check(
+        ScopeGuard(
+            settings,
+            FakeResolver({"lsrsv2.ethiodeploy.app": ["8.8.8.8"]}),
+        ).check(
             assessment(),
-            [rule(ScopeKind.IP, "8.8.8.8")],
-            "http://8.8.8.8/",
+            [
+                rule(
+                    ScopeKind.URL_PREFIX,
+                    "https://lsrsv2.ethiodeploy.app/",
+                )
+            ],
+            "https://lsrsv2.ethiodeploy.app/",
             ScanTool.ZAP,
         )
     )

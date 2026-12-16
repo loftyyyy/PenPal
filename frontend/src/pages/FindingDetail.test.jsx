@@ -173,6 +173,56 @@ describe('finding verification', () => {
     expect(penpalApi.analyzeFinding).toHaveBeenCalledWith('9', true)
   })
 
+  it('centers the Analyze button in the empty AI analysis state', async () => {
+    const user = userEvent.setup()
+    penpalApi.analyzeFinding.mockResolvedValue({})
+    renderPage()
+
+    await screen.findByText('Missing CSP')
+    expect(screen.getByText('No AI analysis yet')).toBeInTheDocument()
+    // Only the centered empty-state button — no duplicate in the card header.
+    expect(screen.getAllByRole('button', { name: 'Analyze' })).toHaveLength(1)
+
+    await user.click(screen.getByRole('button', { name: 'Analyze' }))
+    expect(penpalApi.analyzeFinding).toHaveBeenCalledWith('9')
+  })
+
+  it('paginates earlier AI analyses below the latest run', async () => {
+    const user = userEvent.setup()
+    const make = (n) => ({
+      ...interpretation,
+      id: n,
+      output: {
+        ...interpretation.output,
+        plain_language_explanation: `Interpretation ${n}`,
+      },
+    })
+    // Newest first (ids 6..1, all interpret for brevity): id 6 is the latest
+    // run; ids 5..1 are earlier analyses paginated two per page.
+    penpalApi.analyses.mockResolvedValue({
+      data: [make(6), make(5), make(4), make(3), make(2), make(1)],
+    })
+    renderPage()
+
+    await screen.findByText('Missing CSP')
+    expect(screen.getByText('Interpretation 6')).toBeInTheDocument()
+    expect(screen.getByText('Earlier analyses')).toBeInTheDocument()
+    expect(screen.getByText('Interpretation 5')).toBeInTheDocument()
+    expect(screen.getByText('Interpretation 4')).toBeInTheDocument()
+    expect(screen.queryByText('Interpretation 3')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText(/1.2 of 5/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+
+    expect(screen.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('Interpretation 3')).toBeInTheDocument()
+    expect(screen.getByText('Interpretation 2')).toBeInTheDocument()
+    expect(screen.queryByText('Interpretation 5')).not.toBeInTheDocument()
+    // Latest run stays pinned above the paginated earlier analyses.
+    expect(screen.getByText('Interpretation 6')).toBeInTheDocument()
+  })
+
   it('handles an analysis with no stored output', async () => {
     penpalApi.analyses.mockResolvedValue({
       data: [{ ...interpretation, id: 3, status: 'failed', output: null, error: 'provider timeout' }],

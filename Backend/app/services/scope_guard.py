@@ -144,9 +144,10 @@ def scope_diagnostics(
         elif "outside allowed_target_networks" in low:
             code = "network_not_allowed"
             fix = (
-                "This host resolves to a network PenPal is not allowed to scan. "
-                "Use a private/loopback target, or ask an administrator to allow "
-                "the exact public host."
+                "This host resolves to a public network. Set ALLOW_PUBLIC_TARGETS=true "
+                "and add its exact hostname to ALLOWED_PUBLIC_TARGETS. Separately, "
+                "add a matching in-scope rule to this assessment; web scanners need "
+                "a url_prefix such as https://example.com/."
             )
         elif "not every address returned by dns" in low:
             code = "partial_ip_coverage"

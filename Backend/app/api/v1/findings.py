@@ -42,6 +42,19 @@ from app.services.storage import UnsafePathError, resolve_data_path
 
 router = APIRouter(tags=["Findings"])
 
+
+async def _with_ai_coverage(db: DbSession, out: FindingOut) -> FindingOut:
+    coverage = await finding_service.ai_coverage(db, [out.id])
+    entry = coverage.get(out.id, {})
+    out.has_interpretation = bool(entry.get("has_interpretation", False))
+    out.has_remediation = bool(entry.get("has_remediation", False))
+    out.latest_analyzed_at = entry.get("latest_analyzed_at")  # type: ignore[assignment]
+    return out
+
+
+async def _detail_out(db: DbSession, finding) -> FindingDetailOut:
+    return await _with_ai_coverage(db, FindingDetailOut.model_validate(finding))
+
 EVIDENCE_MEDIA_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -87,8 +100,17 @@ async def list_findings(
         offset=pagination.offset,
         limit=pagination.page_size,
     )
+    coverage = await finding_service.ai_coverage(db, [row.id for row in rows])
+    items = []
+    for row in rows:
+        out = FindingOut.model_validate(row)
+        entry = coverage.get(row.id, {})
+        out.has_interpretation = bool(entry.get("has_interpretation", False))
+        out.has_remediation = bool(entry.get("has_remediation", False))
+        out.latest_analyzed_at = entry.get("latest_analyzed_at")  # type: ignore[assignment]
+        items.append(out)
     return Page[FindingOut](
-        items=[FindingOut.model_validate(row) for row in rows],
+        items=items,
         total=total,
         page=pagination.page,
         page_size=pagination.page_size,
@@ -104,7 +126,7 @@ async def get_finding(
     finding_id: int, db: DbSession, user: CurrentUser
 ) -> FindingDetailOut:
     finding = await get_finding_or_404(db, finding_id)
-    return FindingDetailOut.model_validate(finding)
+    return await _detail_out(db, finding)
 
 
 @router.post(
@@ -127,7 +149,7 @@ async def create_manual_finding(
     finding = await finding_service.create_manual_finding(
         db, assessment, payload, user
     )
-    return FindingDetailOut.model_validate(finding)
+    return await _detail_out(db, finding)
 
 
 @router.patch(
@@ -148,7 +170,7 @@ async def verify_finding(
 ) -> FindingDetailOut:
     finding = await get_finding_or_404(db, finding_id)
     updated = await verification_service.verify_finding(db, finding, payload, user)
-    return FindingDetailOut.model_validate(updated)
+    return await _detail_out(db, updated)
 
 
 @router.post(

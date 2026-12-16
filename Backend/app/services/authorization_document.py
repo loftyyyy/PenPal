@@ -89,23 +89,29 @@ async def upload_document(
     display_name = clean_filename(filename, extension)
     sha256 = hashlib.sha256(data).hexdigest()
     previous_sha256 = assessment.authorization_file_sha256
-    was_confirmed = assessment.authorization_confirmed
+    now = utcnow()
 
     assessment.authorization_file_path = relative_path
     assessment.authorization_file_name = display_name
     assessment.authorization_file_sha256 = sha256
     assessment.authorization_file_size = len(data)
-    assessment.authorization_file_uploaded_at = utcnow()
+    assessment.authorization_file_uploaded_at = now
     assessment.authorization_reference = display_name
 
-    # A new document has not been reviewed yet: confirmation must be given again.
-    if was_confirmed:
-        assessment.authorization_confirmed = False
-        assessment.authorization_confirmed_by = None
-        assessment.authorization_confirmed_at = None
-        if assessment.status == AssessmentStatus.READY:
-            assessment.status = AssessmentStatus.DRAFT
+    # Uploading the signed letter is the confirmation: the uploader attests to it.
+    # A replacement re-confirms with the new letter, user and time.
+    assessment.authorization_confirmed = True
+    assessment.authorization_confirmed_by = user.id
+    assessment.authorization_confirmed_at = now
+    if assessment.status == AssessmentStatus.DRAFT:
+        assessment.status = AssessmentStatus.READY
 
+    details = {
+        "filename": display_name,
+        "sha256": sha256,
+        "size": len(data),
+        "replaced_sha256": previous_sha256,
+    }
     await audit.record(
         db,
         "assessment.authorization_document_uploaded",
@@ -113,12 +119,19 @@ async def upload_document(
         assessment_id=assessment.id,
         entity_type="assessment",
         entity_id=assessment.id,
+        details=details,
+    )
+    await audit.record(
+        db,
+        "assessment.authorization_confirmed",
+        user_id=user.id,
+        assessment_id=assessment.id,
+        entity_type="assessment",
+        entity_id=assessment.id,
         details={
-            "filename": display_name,
+            "note": "Confirmed by uploading the signed authorization letter",
+            "reference": display_name,
             "sha256": sha256,
-            "size": len(data),
-            "replaced_sha256": previous_sha256,
-            "confirmation_reset": was_confirmed,
         },
     )
     await db.commit()

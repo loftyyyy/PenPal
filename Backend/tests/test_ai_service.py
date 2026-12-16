@@ -29,6 +29,7 @@ VALID_INTERPRET = json.dumps(
         "severity_rationale": "Database compromise is possible but needs verification.",
         "likely_false_positive": False,
         "confidence": "medium",
+        "exploitability": "high",
         "owasp_category": "A03:2021 - Injection",
         "verification_hints": [
             "Repeat the request manually and confirm the SQL error.",
@@ -243,7 +244,7 @@ async def test_invalid_output_gets_one_repair(db: AsyncSession) -> None:
     await db.commit()
 
     assert len(provider.calls) == 3
-    assert "previous response was invalid" in provider.calls[1]["user"]
+    assert "did not pass output validation" in provider.calls[1]["user"]
     interpret, remediate = analyses
     assert interpret.status is AIAnalysisStatus.SUCCESS
     assert interpret.output is not None
@@ -445,7 +446,10 @@ async def test_concurrency_limit_is_respected(
 
     first = asyncio.create_task(run(findings[0].id))
     second = asyncio.create_task(run(findings[1].id))
-    await asyncio.sleep(0.05)
+    for _ in range(100):
+        if provider.active >= 1:
+            break
+        await asyncio.sleep(0.02)
     assert provider.max_active == 1
     provider.gate.set()
     await asyncio.gather(first, second)
