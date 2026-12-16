@@ -11,6 +11,8 @@ export function ProtectedRoute() {
 
   if (status === 'loading') return <Spinner label="Restoring your session" className="h-full" />
   if (status === 'unauthenticated') {
+    // A visitor opening the site root sees the introduction first; deep links go straight to sign-in.
+    if (location.pathname === '/') return <Navigate to="/welcome" replace />
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }
   return <Outlet />

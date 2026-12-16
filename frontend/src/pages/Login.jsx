@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowRight,
@@ -152,13 +152,24 @@ export default function Login() {
       />
       <Curves />
 
-      <main className="relative z-10 flex w-full max-w-105 flex-col items-center">
-        {/* brand badge */}
-        <div className="mb-6 inline-flex h-11 items-center gap-0 rounded-full border border-[#6482BE]/30 bg-[#0A142D]/80 py-0 pl-0.5 pr-4 text-[13px] font-semibold tracking-wide text-[#D1DCF0] backdrop-blur">
-          <img src="/logo.png" alt="" width="52" height="52" className="-my-2 -ml-1 -mr-2 object-contain" />
+      <header className="absolute inset-x-0 top-0 z-10 flex h-16 items-center justify-between px-6">
+        <Link
+          to="/welcome"
+          aria-label="PenPal home"
+          className="flex items-center gap-1 text-[14px] font-semibold text-[#D1DCF0] transition-colors hover:text-white"
+        >
+          <img src="/logo.png" alt="" width="40" height="40" className="-my-2 object-contain" />
           penpal
-        </div>
+        </Link>
+        <Link
+          to="/welcome#how-it-works"
+          className="rounded-full border border-[#6482BE]/30 bg-[#0A142D]/60 px-3.5 py-1.5 text-[12px] font-medium text-[#C5D6F2] backdrop-blur transition-colors hover:border-[#6482BE]/60 hover:text-white"
+        >
+          How it works
+        </Link>
+      </header>
 
+      <main className="relative z-10 flex w-full max-w-105 flex-col items-center">
         <h1 className="mb-3 text-center text-[clamp(30px,7vw,44px)] font-bold leading-[1.05] tracking-[-0.03em] text-white">
           Test with intent.
           <br />

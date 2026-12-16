@@ -1,6 +1,7 @@
 import { Route, Routes } from 'react-router-dom'
 import { AdminRoute, ProtectedRoute } from './components/common/ProtectedRoute'
 import AppLayout from './components/layout/AppLayout'
+import Landing from './pages/Landing'
 import Login from './pages/Login'
 import NotFound from './pages/NotFound'
 import Dashboard from './pages/Dashboard'
@@ -18,6 +19,7 @@ import AiSummary from './pages/AiSummary'
 export default function App() {
   return (
     <Routes>
+      <Route path="/welcome" element={<Landing />} />
       <Route path="/login" element={<Login />} />
 
       <Route element={<ProtectedRoute />}>
