@@ -117,6 +117,22 @@ async def test_active_scan_options_use_integer_parameter() -> None:
     assert [params["Integer"] for _, params in seen] == ["4", "1", "30", "10"]
 
 
+async def test_urls_requires_list_payload() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/JSON/core/view/urls/"
+        return httpx.Response(200, json={"urls": ["http://127.0.0.1:3000/"]})
+
+    async with _client(handler) as client:
+        assert await client.urls() == ["http://127.0.0.1:3000/"]
+
+    def malformed(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"urls": "nope"})
+
+    async with _client(malformed) as client:
+        with pytest.raises(ZapError, match="URLs list"):
+            await client.urls()
+
+
 async def test_retries_server_errors_then_succeeds() -> None:
     calls = 0
 
@@ -172,6 +188,20 @@ async def test_client_errors_are_not_retried() -> None:
         with pytest.raises(ZapError, match="HTTP 403"):
             await client.version()
     assert calls == 1
+
+
+async def test_client_error_includes_zap_error_code_and_message() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400, json={"code": "url_not_found", "message": "URL Not Found"}
+        )
+
+    async with _client(handler) as client:
+        with pytest.raises(ZapError) as raised:
+            await client.active_scan("http://127.0.0.1:3000/", "7")
+    assert "HTTP 400 for ascan/scan: URL Not Found (url_not_found)" in str(
+        raised.value
+    )
 
 
 async def test_invalid_json_and_error_payloads_raise() -> None:

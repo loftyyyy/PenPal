@@ -36,6 +36,29 @@ def _truncate(value: Any, limit: int) -> Any:
     return value
 
 
+def _stage_hint(stage: str, target: str) -> str:
+    if stage in {"initialize", "session"}:
+        return "Check that the ZAP daemon is running and reachable at ZAP_BASE_URL."
+    if stage == "spider":
+        return (
+            f"Verify {target} resolves and is reachable from the ZAP container "
+            "(including DNS and TLS), then retry the scan."
+        )
+    if stage == "passive_scan":
+        return (
+            "The passive scan did not finish before the timeout; check target "
+            "responsiveness and increase SCAN_TIMEOUT_ZAP_*_SECONDS if needed."
+        )
+    if stage == "active_scan":
+        return (
+            f"Active scan could not run against {target}; verify the target stayed "
+            "reachable from the ZAP container and review ZAP active scan limits."
+        )
+    if stage in {"alerts", "messages"}:
+        return "ZAP finished scanning but exporting results failed; check ZAP health and logs."
+    return "Check the backend and ZAP logs for this scan stage."
+
+
 class ZapScanRunner:
     """Orchestrates spider, passive scan, optional active scan and alert export."""
 
@@ -69,6 +92,7 @@ class ZapScanRunner:
         context_name = f"penpal-scan-{scan.id}"
         context_created = False
         profile = ZapProfile(scan.profile)
+        stage = "initialize"
         excludes = list(context_exclude)
         if profile == ZapProfile.ACTIVE_LIMITED:
             excludes.extend(STATIC_ASSET_EXCLUDES)
@@ -76,6 +100,7 @@ class ZapScanRunner:
         try:
             version = await client.version()
             await progress(3)
+            stage = "session"
             await client.new_session(context_name)
             context_id = await client.new_context(context_name)
             context_created = True
@@ -85,6 +110,7 @@ class ZapScanRunner:
                 await client.exclude_from_context(context_name, regex)
             await progress(8)
 
+            stage = "spider"
             spider_id = await client.spider_scan(scan.target, context_name)
             await self._poll(
                 client.spider_status,
@@ -97,11 +123,23 @@ class ZapScanRunner:
                 end=40,
                 stop=client.spider_stop,
             )
+            if not await client.urls():
+                raise ZapError(
+                    f"ZAP could not reach {scan.target}: spider discovered no URLs",
+                    code="target_unreachable",
+                    stage="spider",
+                    hint=(
+                        f"Verify {scan.target} resolves and accepts connections from "
+                        "the ZAP container, including TLS, then retry the scan."
+                    ),
+                )
+            stage = "passive_scan"
             await self._drain_passive(
                 client, deadline=deadline, cancel_event=cancel_event, progress=progress
             )
 
             if profile == ZapProfile.ACTIVE_LIMITED:
+                stage = "active_scan"
                 await client.configure_active_scan(self.settings)
                 active_id = await client.active_scan(scan.target, context_id)
                 await self._poll(
@@ -116,8 +154,10 @@ class ZapScanRunner:
                     stop=client.active_stop,
                 )
 
+            stage = "alerts"
             await progress(92)
             alerts = await self._fetch_alerts(client, scan.target, cancel_event)
+            stage = "messages"
             await progress(96)
             alerts = await self._attach_messages(
                 client, alerts, cancel_event=cancel_event
@@ -145,6 +185,18 @@ class ZapScanRunner:
                 filename="zap.json",
                 tool_version=version,
             )
+        except ZapError as exc:
+            if not getattr(exc, "stage", None):
+                exc.stage = stage
+            if not getattr(exc, "hint", None):
+                exc.hint = _stage_hint(stage, scan.target)
+            if getattr(exc, "code", "zap_error") == "zap_error":
+                exc.code = (
+                    "zap_unreachable"
+                    if stage in {"initialize", "session"}
+                    else f"zap_{stage}_failed"
+                )
+            raise
         finally:
             if context_created:
                 try:

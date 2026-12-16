@@ -21,6 +21,26 @@ logger = logging.getLogger(__name__)
 class ZapError(RuntimeError):
     """ZAP returned an error or unusable data."""
 
+    code = "zap_error"
+    stage: str | None = None
+    hint: str | None = None
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str | None = None,
+        stage: str | None = None,
+        hint: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        if code is not None:
+            self.code = code
+        if stage is not None:
+            self.stage = stage
+        if hint is not None:
+            self.hint = hint
+
 
 class ZapUnavailable(ZapError):
     """ZAP could not be reached or kept returning server errors."""
@@ -71,8 +91,23 @@ class ZapClient:
                 if response.status_code >= 500:
                     last_error = f"HTTP {response.status_code}"
                 elif response.status_code >= 400:
+                    detail = ""
+                    try:
+                        payload = response.json()
+                    except ValueError:
+                        payload = None
+                    if isinstance(payload, dict):
+                        z_code = payload.get("code")
+                        z_message = payload.get("message")
+                        if z_message:
+                            detail = f": {z_message}"
+                            if z_code:
+                                detail += f" ({z_code})"
+                        elif z_code:
+                            detail = f": {z_code}"
                     raise ZapError(
-                        f"ZAP returned HTTP {response.status_code} for {component}/{name}"
+                        f"ZAP returned HTTP {response.status_code} for "
+                        f"{component}/{name}{detail}"
                     )
                 else:
                     try:
@@ -118,6 +153,13 @@ class ZapClient:
     async def version(self) -> str:
         data = await self._view("core", "version")
         return str(data.get("version") or "unknown")
+
+    async def urls(self) -> list[str]:
+        data = await self._view("core", "urls")
+        urls = data.get("urls")
+        if not isinstance(urls, list):
+            raise ZapError("ZAP did not return a URLs list")
+        return [url for url in urls if isinstance(url, str)]
 
     async def new_session(self, name: str) -> None:
         await self._action("core", "newSession", {"name": name, "overwrite": "true"})

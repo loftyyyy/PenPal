@@ -31,12 +31,16 @@ class FakeZapClient:
         active_statuses: list[int] | None = None,
         alert_pages: list[list[dict[str, Any]]] | None = None,
         message: dict[str, Any] | None = None,
+        urls: list[str] | None = None,
     ) -> None:
         self.calls: list[tuple[str, tuple[Any, ...]]] = []
         self.spider_statuses = list(spider_statuses or [0, 50, 100])
         self.records = list(records if records is not None else [2, 0])
         self.active_statuses = list(active_statuses or [100])
         self.alert_pages = list(alert_pages or [load_zap_alerts()])
+        self.urls_payload = list(
+            urls if urls is not None else ["http://127.0.0.1:3000/"]
+        )
         self.message_payload = message or json.loads(
             ZAP_MESSAGE_FIXTURE.read_text(encoding="utf-8")
         )
@@ -49,6 +53,10 @@ class FakeZapClient:
     async def version(self) -> str:
         self._record("version")
         return "2.17.0"
+
+    async def urls(self) -> list[str]:
+        self._record("urls")
+        return list(self.urls_payload)
 
     async def new_session(self, name: str) -> None:
         self._record("new_session", name)
@@ -209,6 +217,58 @@ async def test_active_limited_configures_before_active_scan() -> None:
     assert set(STATIC_ASSET_EXCLUDES) <= exclude_args
     document = json.loads(result.data)
     assert set(STATIC_ASSET_EXCLUDES) <= set(document["context"]["exclude"])
+
+
+async def test_unreachable_target_fails_with_clear_error_before_active_scan() -> None:
+    client = FakeZapClient(urls=[])
+    runner = _runner(client)
+
+    async def report(_value: int) -> None:
+        return None
+
+    with pytest.raises(ZapError, match="could not reach") as raised:
+        await runner.run(
+            scan=FakeScan(ZapProfile.ACTIVE_LIMITED.value),
+            context_include=[],
+            context_exclude=[],
+            timeout_seconds=60,
+            cancel_event=asyncio.Event(),
+            progress=report,
+        )
+
+    assert raised.value.code == "target_unreachable"
+    assert raised.value.stage == "spider"
+    assert "ZAP container" in (raised.value.hint or "")
+    assert "active_scan" not in _names(client)
+    assert client.removed == ["penpal-scan-42"]
+    assert client.closed is True
+
+
+async def test_zap_client_error_gets_stage_context_and_hint() -> None:
+    class FailingZapClient(FakeZapClient):
+        async def active_scan(self, url: str, context_id: str) -> int:
+            raise ZapError("ZAP returned HTTP 400 for ascan/scan: URL not found")
+
+    client = FailingZapClient()
+    runner = _runner(client)
+
+    async def report(_value: int) -> None:
+        return None
+
+    with pytest.raises(ZapError, match="HTTP 400") as raised:
+        await runner.run(
+            scan=FakeScan(ZapProfile.ACTIVE_LIMITED.value),
+            context_include=[],
+            context_exclude=[],
+            timeout_seconds=60,
+            cancel_event=asyncio.Event(),
+            progress=report,
+        )
+
+    assert raised.value.stage == "active_scan"
+    assert raised.value.code == "zap_active_scan_failed"
+    assert "ZAP container" in (raised.value.hint or "")
+    assert client.removed == ["penpal-scan-42"]
 
 
 async def test_cancel_stops_running_spider_and_cleans_up() -> None:
