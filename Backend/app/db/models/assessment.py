@@ -30,6 +30,14 @@ class Assessment(TimestampMixin, Base):
     authorization_confirmed_at: Mapped[datetime | None] = mapped_column(
         sa.DateTime(timezone=True)
     )
+    # Signed authorization letter uploaded for this assessment (stored under DATA_DIR).
+    authorization_file_path: Mapped[str | None] = mapped_column(sa.String(512))
+    authorization_file_name: Mapped[str | None] = mapped_column(sa.String(255))
+    authorization_file_sha256: Mapped[str | None] = mapped_column(sa.String(64))
+    authorization_file_size: Mapped[int | None] = mapped_column(sa.Integer)
+    authorization_file_uploaded_at: Mapped[datetime | None] = mapped_column(
+        sa.DateTime(timezone=True)
+    )
     hosting_environment: Mapped[str | None] = mapped_column(sa.String(200))
     selected_categories: Mapped[list[str]] = mapped_column(
         sa.JSON, nullable=False, default=list

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useLocation, useParams } from 'react-router-dom'
 import { Radar, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 import Modal from '../components/common/Modal'
 import Spinner from '../components/common/Spinner'
@@ -12,6 +12,7 @@ import { penpalApi } from '../services/penpalApi'
 import { useAssessments } from '../context/assessments'
 import Card from '../components/common/Card'
 import StatGrid from '../components/common/StatGrid'
+import AuthorizationDocument from '../components/assessments/AuthorizationDocument'
 
 const SCAN_TYPES = [
   { label: 'Nmap quick', tool: 'nmap', profile: 'quick' },
@@ -41,6 +42,8 @@ const SCOPE_KINDS = ['host', 'ip', 'cidr', 'url_prefix', 'port']
 export default function AssessmentDetail() {
   const { id } = useParams()
   const { selectAssessment, refresh: refreshAssessments } = useAssessments()
+  // Set by the new-assessment form when the letter failed to upload after the assessment was created.
+  const uploadError = useLocation().state?.uploadError ?? ''
   const scopeValueRef = useRef(null)
   const [assessment, setAssessment] = useState(null)
   const [scope, setScope] = useState([])
@@ -97,6 +100,12 @@ export default function AssessmentDetail() {
     }, 2500)
     return () => clearInterval(timer)
   }, [id, scans])
+
+  const documentUploaded = async (data) => {
+    setAssessment(data)
+    setAuthError('')
+    await refreshAssessments()
+  }
 
   const confirmAuth = async () => {
     setConfirming(true)
@@ -218,6 +227,7 @@ export default function AssessmentDetail() {
   if (!assessment) return null
 
   const authorized = assessment.authorization_confirmed
+  const hasDocument = Boolean(assessment.authorization_file_name)
   const figures = [
     { label: 'Findings', value: stats?.total_findings ?? 0, to: '/findings' },
     { label: 'Confirmed', value: stats?.status_counts?.confirmed ?? 0, to: '/findings?status=confirmed' },
@@ -235,24 +245,36 @@ export default function AssessmentDetail() {
       />
 
       {authorized ? (
-        <p className="flex items-center gap-2 text-text-secondary">
-          <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
-          <span>Authorization confirmed.</span>
-          {assessment.authorization_reference && (
-            <span className="truncate text-text-muted">Reference: {assessment.authorization_reference}</span>
-          )}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-text-secondary">
+          <span className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
+            Authorization confirmed.
+          </span>
+          <AuthorizationDocument assessment={assessment} onUploaded={documentUploaded} initialError={uploadError} />
+        </div>
       ) : (
         <div className="ui-alert ui-alert--warning">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
+            <div className="flex min-w-0 items-start gap-3">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-              <div>
+              <div className="min-w-0">
                 <p className="font-medium text-text-primary">Authorization not confirmed</p>
-                <p className="text-text-secondary">Scans stay blocked until written authorization is recorded.</p>
+                <p className="text-text-secondary">
+                  {hasDocument
+                    ? 'Check the signed letter, then confirm. Scans stay blocked until you do.'
+                    : 'Upload the signed authorization letter. Scans stay blocked until it is confirmed.'}
+                </p>
+                <div className="mt-2">
+                  <AuthorizationDocument assessment={assessment} onUploaded={documentUploaded} initialError={uploadError} />
+                </div>
               </div>
             </div>
-            <button onClick={confirmAuth} disabled={confirming} data-variant="primary">
+            <button
+              onClick={confirmAuth}
+              disabled={confirming || !hasDocument}
+              title={hasDocument ? undefined : 'Upload the signed letter first'}
+              data-variant="primary"
+            >
               {confirming ? 'Confirming…' : 'Confirm authorization'}
             </button>
           </div>

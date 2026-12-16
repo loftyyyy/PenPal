@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 
+from app.core.config import Settings, get_settings
 from app.core.deps import CurrentUser, DbSession, PaginationParams, get_assessment_or_404
 from app.db.enums import AssessmentStatus
 from app.db.models import Assessment
@@ -18,6 +20,7 @@ from app.schemas.assessments import (
 )
 from app.schemas.common import Page
 from app.services import assessments as service
+from app.services import authorization_document as auth_doc
 
 router = APIRouter(prefix="/assessments", tags=["Assessments"])
 
@@ -123,6 +126,58 @@ async def confirm_authorization(
     assessment = await get_assessment_or_404(db, assessment_id)
     updated = await service.confirm_authorization(db, assessment, user, payload.note)
     return AssessmentOut.model_validate(updated)
+
+
+@router.post(
+    "/{assessment_id}/authorization-document",
+    response_model=AssessmentOut,
+    summary="Upload the signed authorization document",
+    description=(
+        "One file (pdf, png, jpg, jpeg). It is size-limited, checked against its "
+        "extension, MIME type and file signature, stored under a random name and "
+        "hashed. Its file name becomes the authorization reference. Replacing a "
+        "document clears an earlier authorization confirmation."
+    ),
+)
+async def upload_authorization_document(
+    assessment_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    settings: Annotated[Settings, Depends(get_settings)],
+    file: Annotated[UploadFile, File(description="Signed authorization letter")],
+) -> AssessmentOut:
+    assessment = await get_assessment_or_404(db, assessment_id)
+    data = await file.read(settings.max_upload_bytes + 1)
+    updated = await auth_doc.upload_document(
+        db,
+        assessment,
+        filename=file.filename or "authorization-letter",
+        content_type=file.content_type,
+        data=data,
+        user=user,
+        settings=settings,
+    )
+    return AssessmentOut.model_validate(updated)
+
+
+@router.get(
+    "/{assessment_id}/authorization-document",
+    response_class=FileResponse,
+    summary="Download the signed authorization document",
+    responses={
+        200: {"description": "Stored authorization document"},
+        404: {"description": "Assessment or document not found"},
+    },
+)
+async def download_authorization_document(
+    assessment_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> FileResponse:
+    assessment = await get_assessment_or_404(db, assessment_id)
+    path, media_type, name = auth_doc.document_path(settings, assessment)
+    return FileResponse(path, media_type=media_type, filename=name)
 
 
 @router.post(

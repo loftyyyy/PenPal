@@ -93,6 +93,10 @@ class AssessmentOut(BaseModel):
     authorization_confirmed: bool
     authorization_confirmed_by: int | None
     authorization_confirmed_at: datetime | None
+    authorization_file_name: str | None = None
+    authorization_file_size: int | None = None
+    authorization_file_sha256: str | None = None
+    authorization_file_uploaded_at: datetime | None = None
     hosting_environment: str | None
     selected_categories: list[str]
     status: AssessmentStatus

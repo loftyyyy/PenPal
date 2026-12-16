@@ -20,6 +20,18 @@ export const penpalApi = {
   archiveAssessment(id) {
     return api.post(`/assessments/${id}/archive`)
   },
+  uploadAuthorizationDocument(id, file) {
+    const body = new FormData()
+    body.append('file', file)
+    // A non-JSON content type stops axios from turning the FormData into JSON;
+    // the browser then sets the multipart boundary itself.
+    return api.post(`/assessments/${id}/authorization-document`, body, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
+  downloadAuthorizationDocument(id) {
+    return api.get(`/assessments/${id}/authorization-document`, { responseType: 'blob' })
+  },
 
   scope(id, params) {
     return api.get(`/assessments/${id}/scope-items`, { params })

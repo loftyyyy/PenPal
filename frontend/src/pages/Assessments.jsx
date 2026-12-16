@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ClipboardList, Plus, Search } from 'lucide-react'
+import { ClipboardList, Plus, Search, Upload } from 'lucide-react'
 import Modal from '../components/common/Modal'
 import Spinner from '../components/common/Spinner'
 import PageHeader from '../components/common/PageHeader'
@@ -12,6 +12,7 @@ import { getErrorMessage } from '../utils/errors'
 import { labelize } from '../utils/findings'
 import { useAssessments } from '../context/assessments'
 import { penpalApi } from '../services/penpalApi'
+import { AUTH_DOC_ACCEPT, formatBytes, validateAuthorizationFile } from '../utils/authorizationDocument'
 
 const PAGE_SIZE = 10
 const STATUS_OPTS = ['All', 'draft', 'ready', 'in_progress', 'in_review', 'completed', 'archived']
@@ -42,10 +43,11 @@ function NewAssessmentModal({ onClose, onCreated }) {
     target_name: '',
     target_base_url: '',
     owner_name: '',
-    authorization_reference: '',
     hosting_environment: '',
   })
   const [categories, setCategories] = useState(['authentication', 'access_control', 'injection'])
+  const [authFile, setAuthFile] = useState(null)
+  const [fileError, setFileError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }))
@@ -59,6 +61,9 @@ function NewAssessmentModal({ onClose, onCreated }) {
   const handleSubmit = async (event) => {
     event.preventDefault()
     setError('')
+    const problem = validateAuthorizationFile(authFile)
+    setFileError(problem)
+    if (problem) return
     setSubmitting(true)
     try {
       const { data } = await penpalApi.createAssessment({
@@ -67,11 +72,18 @@ function NewAssessmentModal({ onClose, onCreated }) {
         target_name: form.target_name.trim(),
         target_base_url: form.target_base_url.trim() || null,
         owner_name: form.owner_name.trim(),
-        authorization_reference: form.authorization_reference.trim(),
+        authorization_reference: authFile.name,
         hosting_environment: form.hosting_environment.trim() || null,
         selected_categories: categories,
       })
-      onCreated(data)
+      // The assessment exists now. If the upload fails it can be retried from the assessment page.
+      let uploadError = ''
+      try {
+        await penpalApi.uploadAuthorizationDocument(data.id, authFile)
+      } catch (err) {
+        uploadError = getErrorMessage(err)
+      }
+      onCreated(data, uploadError)
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {
@@ -115,10 +127,31 @@ function NewAssessmentModal({ onClose, onCreated }) {
           <span className="mb-1.5 block">Target base URL <span className="font-normal text-text-muted">(optional)</span></span>
           <input type="url" maxLength={2048} placeholder="http://target:3000" value={form.target_base_url} onChange={set('target_base_url')} className="w-full" />
         </label>
-        <label className="block">
-          <span className="mb-1.5 block">Authorization reference</span>
-          <input required maxLength={5000} placeholder="signed-authorization-letter.pdf" value={form.authorization_reference} onChange={set('authorization_reference')} className="w-full" />
-        </label>
+        <div>
+          <span id="auth-file-label" className="mb-1.5 block">Signed authorization letter</span>
+          <label className="ui-file" data-invalid={fileError ? '' : undefined}>
+            <input
+              type="file"
+              accept={AUTH_DOC_ACCEPT}
+              aria-labelledby="auth-file-label"
+              aria-describedby="auth-file-hint"
+              aria-invalid={fileError ? 'true' : undefined}
+              onChange={(event) => {
+                const file = event.target.files?.[0] ?? null
+                setAuthFile(file)
+                setFileError(file ? validateAuthorizationFile(file) : '')
+              }}
+              className="sr-only"
+            />
+            <span className="ui-file-name" data-placeholder="Choose a file">{authFile?.name ?? ''}</span>
+            <span className="ui-file-icon" title="Choose file">
+              <Upload aria-hidden="true" />
+            </span>
+          </label>
+          <span id="auth-file-hint" className={`mt-1 block text-[12px] ${fileError ? 'text-danger' : 'text-text-muted'}`}>
+            {fileError || (authFile ? formatBytes(authFile.size) : 'PDF, PNG or JPG, up to 5 MB.')}
+          </span>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
             <span className="mb-1.5 block">Hosting environment <span className="font-normal text-text-muted">(optional)</span></span>
@@ -165,11 +198,11 @@ export default function Assessments() {
     return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   }
 
-  const created = async (assessment) => {
+  const created = async (assessment, uploadError = '') => {
     setShowNew(false)
     await refresh()
     selectAssessment(assessment.id)
-    navigate(`/assessments/${assessment.id}`)
+    navigate(`/assessments/${assessment.id}`, { state: uploadError ? { uploadError } : null })
   }
 
   return (

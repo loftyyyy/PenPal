@@ -292,6 +292,71 @@ select option {
   opacity: 0.6;
 }
 
+/* File picker shaped like a text input: file name on the left, upload icon on the right.
+   The real <input type="file"> stays inside, visually hidden but focusable. */
+.ui-page .ui-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  cursor: pointer;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.ui-page .ui-file:hover:not(:focus-within) {
+  border-color: #3A4555;
+}
+
+.ui-page .ui-file:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgb(56 189 248 / 15%);
+}
+
+.ui-page .ui-file[data-invalid] {
+  border-color: var(--color-danger);
+}
+
+.ui-page .ui-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  color: var(--color-text-primary);
+}
+
+.ui-page .ui-file-name:empty::before {
+  content: attr(data-placeholder);
+  color: var(--color-text-muted);
+}
+
+.ui-page .ui-file-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.ui-page .ui-file:hover .ui-file-icon,
+.ui-page .ui-file:focus-within .ui-file-icon {
+  background: rgb(255 255 255 / 5%);
+  color: var(--color-text-primary);
+}
+
+.ui-page .ui-file-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
 .ui-page input[type="checkbox"],
 .ui-page input[type="radio"] {
   accent-color: var(--color-primary);

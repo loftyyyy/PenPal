@@ -17,6 +17,8 @@ vi.mock('../services/penpalApi', () => ({
     deleteScope: vi.fn(),
     checkScope: vi.fn(),
     createScan: vi.fn(),
+    uploadAuthorizationDocument: vi.fn(),
+    downloadAuthorizationDocument: vi.fn(),
   },
 }))
 
@@ -30,6 +32,8 @@ const assessment = {
   target_name: 'LSRS',
   target_base_url: 'http://target:3000',
   authorization_confirmed: false,
+  authorization_file_name: 'signed-letter.pdf',
+  authorization_file_size: 2048,
   status: 'draft',
 }
 
@@ -76,6 +80,37 @@ describe('assessment detail', () => {
 
     expect(penpalApi.confirmAuthorization).toHaveBeenCalledWith('7')
     expect(await screen.findByText('Authorization confirmed.')).toBeInTheDocument()
+  })
+
+  it('needs an uploaded letter before authorization can be confirmed', async () => {
+    const user = userEvent.setup()
+    const withoutLetter = { ...assessment, authorization_file_name: null, authorization_file_size: null }
+    penpalApi.getAssessment.mockResolvedValue({ data: withoutLetter })
+    penpalApi.uploadAuthorizationDocument.mockResolvedValue({ data: assessment })
+    const { container } = renderPage()
+
+    const confirm = await screen.findByRole('button', { name: 'Confirm authorization' })
+    expect(confirm).toBeDisabled()
+    expect(screen.getByText('No signed letter uploaded.')).toBeInTheDocument()
+
+    const file = new File(['%PDF-1.7'], 'signed-letter.pdf', { type: 'application/pdf' })
+    await user.upload(container.querySelector('input[type="file"]'), file)
+
+    expect(penpalApi.uploadAuthorizationDocument).toHaveBeenCalledWith(7, file)
+    expect(await screen.findByRole('button', { name: /signed-letter\.pdf/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm authorization' })).toBeEnabled()
+  })
+
+  it('rejects an unsupported letter file without uploading it', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    const { container } = renderPage()
+    await screen.findByRole('button', { name: 'Confirm authorization' })
+
+    const file = new File(['hello'], 'letter.txt', { type: 'text/plain' })
+    await user.upload(container.querySelector('input[type="file"]'), file)
+
+    expect(penpalApi.uploadAuthorizationDocument).not.toHaveBeenCalled()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Use a PDF, PNG or JPG file.')
   })
 
   it('uses the backend scope-check path with the expected payload', async () => {
