@@ -47,6 +47,11 @@ class FindingOut(BaseModel):
     parameter: str | None
     tool_severity: Severity | None
     ai_suggested_severity: Severity | None
+    # AI coverage derived from successful stored analyses (populated by the
+    # API layer; defaults keep other construction paths working).
+    has_interpretation: bool = False
+    has_remediation: bool = False
+    latest_analyzed_at: datetime | None = None
     final_severity: Severity | None
     likelihood: int | None
     impact: int | None
